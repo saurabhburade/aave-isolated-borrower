@@ -158,10 +158,11 @@ contract MarginLayoutsTest {
     uint256 private constant WBTC = 1;
     uint256 private constant STETH = 2;
     uint256 private constant USDC = 3;
+    uint256 private constant USDT = 4;
 
     PositionFactory private factory;
     MarginSpoke private spoke;
-    TestToken[4] private tokens;
+    TestToken[5] private tokens;
 
     function setUp() external {
         factory = new PositionFactory();
@@ -170,6 +171,7 @@ contract MarginLayoutsTest {
         _list(WBTC, "WBTC", 8, 60_000e18, true, 2_500_000);
         _list(STETH, "stETH", 18, 2_000e18, true, 1e18);
         _list(USDC, "USDC", 6, 1e18, false, 10_000e6);
+        _list(USDT, "USDT", 6, 1e18, false, 10_000e6);
     }
 
     /// @notice WETH, WBTC, and stETH jointly back one USDC debt.
@@ -193,6 +195,33 @@ contract MarginLayoutsTest {
         account.execute(new Funding[](0), withdraw, _limits());
         require(spoke.supplied(address(account), WBTC) == 2_500_000, "failed withdrawal restored WBTC");
         require(tokens[WBTC].balanceOf(address(this)) == 0, "failed withdrawal did not pay owner");
+    }
+
+    /// @notice The WETH/USDC and WBTC/USDT positions have separate borrowing limits.
+    function testIsolatedCollateralMarginKeepsPositionsSeparate() external {
+        Action[] memory open = new Action[](2);
+        open[0] = _action(ActionKind.SUPPLY, WETH, 1e18);
+        open[1] = _action(ActionKind.BORROW, USDC, 650e6);
+        PositionAccount ethPosition = _open("isolated-eth", open);
+        open[0] = _action(ActionKind.SUPPLY, WBTC, 2_500_000);
+        open[1] = _action(ActionKind.BORROW, USDT, 600e6);
+        PositionAccount btcPosition = _open("isolated-btc", open);
+
+        require(address(ethPosition) != address(btcPosition), "each position has its own account");
+        require(spoke.supplied(address(ethPosition), WBTC) == 0, "WBTC only backs BTC position");
+        require(spoke.supplied(address(btcPosition), WETH) == 0, "WETH only backs ETH position");
+        require(spoke.getUserTotalDebt(USDT, address(ethPosition)) == 0, "USDT only owed by BTC position");
+        require(spoke.getUserTotalDebt(USDC, address(btcPosition)) == 0, "USDC only owed by ETH position");
+        require(spoke.getUserAccountData(address(ethPosition)).healthFactor == _ratio(1_600, 650), "ETH health");
+        require(spoke.getUserAccountData(address(btcPosition)).healthFactor == 2e18, "BTC health");
+
+        // This amount would fit if BTC collateral were shared with the ETH position.
+        Action[] memory borrow = _singleAction(ActionKind.BORROW, USDC, 1_100e6);
+        vm.expectRevert(MarginSpoke.UnsafePosition.selector);
+        ethPosition.execute(new Funding[](0), borrow, _limits());
+        require(spoke.getUserTotalDebt(USDC, address(ethPosition)) == 650e6, "failed borrow preserved USDC debt");
+        require(spoke.getUserTotalDebt(USDT, address(btcPosition)) == 600e6, "other account preserved USDT debt");
+        require(spoke.getUserAccountData(address(btcPosition)).healthFactor == 2e18, "other account health unchanged");
     }
 
     function _list(
