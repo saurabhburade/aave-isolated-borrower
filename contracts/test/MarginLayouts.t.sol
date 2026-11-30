@@ -151,18 +151,20 @@ contract MarginSpoke is ISpoke {
     }
 }
 
-/// @notice Exercises the same factory and account entry points to verify margin at the account level.
+/// @notice Exercises the same factory and account entry points for all three margin layouts.
 contract MarginLayoutsTest {
     PropertyVm private constant vm = PropertyVm(address(uint160(uint256(keccak256("hevm cheat code")))));
     uint256 private constant WETH = 0;
     uint256 private constant WBTC = 1;
     uint256 private constant STETH = 2;
-    uint256 private constant USDC = 3;
-    uint256 private constant USDT = 4;
+    uint256 private constant CBBTC = 3;
+    uint256 private constant USDC = 4;
+    uint256 private constant USDT = 5;
+    uint256 private constant USDG = 6;
 
     PositionFactory private factory;
     MarginSpoke private spoke;
-    TestToken[5] private tokens;
+    TestToken[7] private tokens;
 
     function setUp() external {
         factory = new PositionFactory();
@@ -170,8 +172,10 @@ contract MarginLayoutsTest {
         _list(WETH, "WETH", 18, 2_000e18, true, 1e18);
         _list(WBTC, "WBTC", 8, 60_000e18, true, 2_500_000);
         _list(STETH, "stETH", 18, 2_000e18, true, 1e18);
+        _list(CBBTC, "cbBTC", 8, 60_000e18, true, 2_500_000);
         _list(USDC, "USDC", 6, 1e18, false, 10_000e6);
         _list(USDT, "USDT", 6, 1e18, false, 10_000e6);
+        _list(USDG, "USDG", 6, 1e18, false, 10_000e6);
     }
 
     /// @notice WETH, WBTC, and stETH jointly back one USDC debt.
@@ -224,6 +228,47 @@ contract MarginLayoutsTest {
         require(spoke.getUserAccountData(address(btcPosition)).healthFactor == 2e18, "other account health unchanged");
     }
 
+    /// @notice Each group pools its own collateral and debts. A second token uses the group's remaining capacity.
+    function testGroupedIsolatedPositionsSupportIndependentMultiAssetDebt() external {
+        Action[] memory open = new Action[](3);
+        open[0] = _action(ActionKind.SUPPLY, WETH, 1e18);
+        open[1] = _action(ActionKind.SUPPLY, STETH, 1e18);
+        open[2] = _action(ActionKind.BORROW, USDC, 1_200e6);
+        PositionAccount groupA = _open("group-a", open);
+        require(spoke.getUserAccountData(address(groupA)).healthFactor == _ratio(3_200, 1_200), "pre-borrow health");
+        groupA.execute(new Funding[](0), _singleAction(ActionKind.BORROW, USDT, 800e6), _limits());
+
+        open[0] = _action(ActionKind.SUPPLY, WBTC, 2_500_000);
+        open[1] = _action(ActionKind.SUPPLY, CBBTC, 2_500_000);
+        open[2] = _action(ActionKind.BORROW, USDG, 900e6);
+        PositionAccount groupB = _open("group-b", open);
+        groupB.execute(new Funding[](0), _singleAction(ActionKind.BORROW, USDT, 700e6), _limits());
+
+        _assertGroup(groupA, 4_000e26, 2_000e53, 1.6e18);
+        _assertGroup(groupB, 3_000e26, 1_600e53, 1.5e18);
+        require(spoke.getUserTotalDebt(USDC, address(groupA)) == 1_200e6, "group A USDC");
+        require(spoke.getUserTotalDebt(USDG, address(groupB)) == 900e6, "group B USDG");
+        require(spoke.getUserTotalDebt(USDT, address(groupA)) == 800e6, "group A USDT");
+        require(spoke.getUserTotalDebt(USDT, address(groupB)) == 700e6, "group B USDT");
+        require(tokens[USDT].balanceOf(address(this)) == 1_500e6, "both USDT draws paid to owner");
+
+        // A $2,800 debt would fall below the 1.25 floor even with a healthy second group.
+        Action[] memory borrow = _singleAction(ActionKind.BORROW, USDT, 800e6);
+        vm.expectRevert(abi.encodeWithSelector(PositionAccount.Unhealthy.selector, _ratio(3_200, 2_800), 1.25e18));
+        groupA.execute(new Funding[](0), borrow, _limits());
+        require(spoke.getUserTotalDebt(USDT, address(groupA)) == 800e6, "rejected draw restored group A USDT");
+        require(tokens[USDT].balanceOf(address(this)) == 1_500e6, "rejected draw restored owner balance");
+
+        Funding[] memory funding = new Funding[](1);
+        funding[0] = Funding(address(tokens[USDT]), 800e6);
+        tokens[USDT].approve(address(groupA), 800e6);
+        groupA.execute(funding, _singleAction(ActionKind.REPAY, USDT, type(uint256).max), _limits());
+        require(spoke.getUserTotalDebt(USDT, address(groupA)) == 0, "group A USDT repaid");
+        require(spoke.getUserTotalDebt(USDC, address(groupA)) == 1_200e6, "group A USDC remained open");
+        require(spoke.getUserTotalDebt(USDT, address(groupB)) == 700e6, "group B USDT remained open");
+        _assertGroup(groupB, 3_000e26, 1_600e53, 1.5e18);
+    }
+
     function _list(
         uint256 id,
         string memory symbol,
@@ -268,6 +313,18 @@ contract MarginLayoutsTest {
     ) private view returns (Action[] memory actions) {
         actions = new Action[](1);
         actions[0] = _action(kind, reserve, amount);
+    }
+
+    function _assertGroup(
+        PositionAccount group,
+        uint256 collateral,
+        uint256 debt,
+        uint256 health
+    ) private view {
+        V4AccountData memory risk = spoke.getUserAccountData(address(group));
+        require(risk.activeCollateralCount == 2 && risk.borrowCount == 2, "two collateral and two debt reserves");
+        require(risk.totalCollateralValue == collateral && risk.totalDebtValueRay == debt, "group's aggregate values");
+        require(risk.healthFactor == health, "group's health factor");
     }
 
     function _ratio(

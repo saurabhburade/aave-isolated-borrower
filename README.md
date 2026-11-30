@@ -119,7 +119,8 @@ pnpm --filter @aave-isolated/contracts test:invariants
 pnpm --filter @aave-isolated/contracts coverage
 ```
 
-The default contract test command includes all 64 local tests and leaves saved gas snapshots unchanged.
+The default contract test command includes the [three margin layout tests](contracts/test/MarginLayouts.t.sol)
+and leaves saved gas snapshots unchanged.
 Use `pnpm test:fork` for the opt-in native Aave lifecycle tests with an Ethereum RPC endpoint.
 
 ## Documentation
