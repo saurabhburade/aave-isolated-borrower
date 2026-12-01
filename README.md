@@ -12,6 +12,12 @@ Borrow across Aave V3 and V4 markets using separate, owner-controlled position a
 
 The current execution environment is a local Ethereum fork.
 
+### Margin layouts
+
+Collateral and debt within a position account share one health factor. Each separate position account has its own.
+
+[![Three margin layouts showing a shared collateral basket, separate single-collateral positions, and separate groups with multiple collateral and debt assets](docs/diagrams/margin-layouts.png)](docs/diagrams/margin-layouts.png)
+
 ## Getting started
 
 Requires Node.js 24+, pnpm 12.18+, Foundry, and `jq`.
