@@ -1,7 +1,10 @@
 import { notFound } from 'next/navigation';
 import { getNetwork } from '@/lib/networks';
 
-export default async function ChainLayout({ children, params }: {
+export default async function ChainLayout({
+  children,
+  params,
+}: {
   children: React.ReactNode;
   params: Promise<{ chainId: string }>;
 }) {

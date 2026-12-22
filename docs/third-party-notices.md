@@ -9,4 +9,3 @@ Full reused-source MIT notices are preserved in `docs/licenses/`. The package ma
 The shared Dialog and Checkbox use `@animate-ui/react` 2.4.6, by Elliot Sutton, under its MIT + Commons Clause License Condition. The license permits use within applications, websites, and products, and restricts selling or redistributing the components themselves in their original form. The complete notice is preserved in `docs/licenses/Animate-UI-LICENSE.md` and in the installed package.
 
 The subaccount avatar generator adapts Minidenticons by Laurent Payot (MIT): https://github.com/laurentpayot/minidenticons. The complete notice is preserved in `docs/licenses/Minidenticons-LICENSE`.
-

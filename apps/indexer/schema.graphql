@@ -1,4 +1,6 @@
-"""A single position is chain + account, never wallet-level aggregation."""
+"""
+A single position is chain + account, never wallet-level aggregation.
+"""
 type Position {
   id: ID!
   chainId: Int!

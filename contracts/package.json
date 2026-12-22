@@ -4,7 +4,7 @@
   "scripts": {
     "build": "forge build",
     "test:local": "node --test script/*.test.mjs",
-    "test": "forge test --no-match-path test/LiveForkLifecycle.t.sol --isolate --gas-snapshot-emit false -vv",
+    "test": "pnpm test:local && forge test --no-match-path test/LiveForkLifecycle.t.sol --isolate --gas-snapshot-emit false -vv",
     "test:unit": "forge test --match-path test/PositionAccount.t.sol -vv",
     "test:properties": "forge test --match-path test/PositionProperties.t.sol -vv",
     "test:invariants": "forge test --match-path test/PositionInvariants.t.sol -vv",

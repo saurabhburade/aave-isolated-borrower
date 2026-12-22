@@ -20,12 +20,12 @@ The local chain uses RPC indexing. An Envio API token is needed only for HyperSy
 
 ## Source layout
 
-| Path | Purpose |
-| --- | --- |
-| `schema.graphql` | Position and activity entities |
-| `src/handlers/Positions.ts` | Factory and account event handlers |
-| `src/identity.ts` | Chain-qualified position and event identifiers |
-| `scripts/sync-local-config.mjs` | Local deployment configuration generator |
+| Path                            | Purpose                                        |
+| ------------------------------- | ---------------------------------------------- |
+| `schema.graphql`                | Position and activity entities                 |
+| `src/handlers/Positions.ts`     | Factory and account event handlers             |
+| `src/identity.ts`               | Chain-qualified position and event identifiers |
+| `scripts/sync-local-config.mjs` | Local deployment configuration generator       |
 
 ## Checks
 

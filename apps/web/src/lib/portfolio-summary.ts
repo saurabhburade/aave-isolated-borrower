@@ -7,8 +7,10 @@ function value(input: string | null | undefined): number | null {
 }
 
 export function hasPositionBalance(position: Position): boolean {
-  return position.status === 'unknown'
-    || [...position.collaterals, ...position.debts].some(balance => Number(balance.amount) > 0);
+  return (
+    position.status === 'unknown' ||
+    [...position.collaterals, ...position.debts].some((balance) => Number(balance.amount) > 0)
+  );
 }
 
 /** Different tokens cannot be weighted by their raw amounts without USD prices. */

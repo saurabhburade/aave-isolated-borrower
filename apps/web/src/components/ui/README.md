@@ -4,14 +4,14 @@ Shared UI primitives and motion extensions for the web application. shadcn defin
 
 ## Components
 
-| Component | Purpose |
-| --- | --- |
-| `dialog.tsx` | Shared animated dialog for settings, asset selection, review, and management |
-| `checkbox.tsx` | Animated checkbox with shared field styles |
-| `tooltip.tsx` | Shared animated help and account tooltips |
-| `motion-button.tsx` | Button variants with optional press feedback |
-| `motion-icon.tsx` | Decorative icon transitions driven by explicit state |
-| `motion-provider.tsx` | App-wide transitions and reduced-motion preferences |
+| Component             | Purpose                                                                      |
+| --------------------- | ---------------------------------------------------------------------------- |
+| `dialog.tsx`          | Shared animated dialog for settings, asset selection, review, and management |
+| `checkbox.tsx`        | Animated checkbox with shared field styles                                   |
+| `tooltip.tsx`         | Shared animated help and account tooltips                                    |
+| `motion-button.tsx`   | Button variants with optional press feedback                                 |
+| `motion-icon.tsx`     | Decorative icon transitions driven by explicit state                         |
+| `motion-provider.tsx` | App-wide transitions and reduced-motion preferences                          |
 
 ## Usage
 
@@ -22,7 +22,7 @@ import { MotionIcon } from '@/components/ui/motion-icon';
 
 <MotionButton variant="secondary" size="icon" aria-label="Change theme">
   <MotionIcon icon={Sun} state="light" />
-</MotionButton>
+</MotionButton>;
 ```
 
 Use `static` on `MotionButton` to disable press feedback. Controls containing decorative icons must supply an accessible label.

@@ -25,22 +25,40 @@ export function createTokenMetadataLoader(fetcher: typeof fetch = fetch) {
     const key = addresses.join(',');
     const cached = cache.get(key);
     if (cached && cached.expires > Date.now()) return cached.value;
-    const entry = { expires: Date.now() + CACHE_MS, value: Promise.resolve(new Map<string, TokenMetadata>()) };
+    const entry = {
+      expires: Date.now() + CACHE_MS,
+      value: Promise.resolve(new Map<string, TokenMetadata>()),
+    };
     entry.value = (async () => {
       try {
         // Explicit tokens supplement Aave's default list with all our local reserves.
-        const variables = { request: { query: { tokens: addresses.map(address => ({ chainId: SOURCE_CHAIN_ID, address })) } } };
+        const variables = {
+          request: {
+            query: { tokens: addresses.map((address) => ({ chainId: SOURCE_CHAIN_ID, address })) },
+          },
+        };
         const response = await fetcher(AAVE_TOKEN_ENDPOINT, {
-          method: 'POST', headers: { 'content-type': 'application/json' },
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
           body: JSON.stringify({ query: TOKEN_QUERY, variables }),
-          signal: AbortSignal.timeout(5_000), cache: 'no-store',
+          signal: AbortSignal.timeout(5_000),
+          cache: 'no-store',
         });
         if (!response.ok) throw new Error(`Token metadata HTTP ${response.status}`);
-        const result = await response.json() as { data?: { swappableTokens?: (TokenMetadata | null)[] }; errors?: unknown[] };
-        if (!Array.isArray(result.data?.swappableTokens) || result.errors?.length) throw new Error('Token metadata unavailable');
+        const result = (await response.json()) as {
+          data?: { swappableTokens?: (TokenMetadata | null)[] };
+          errors?: unknown[];
+        };
+        if (!Array.isArray(result.data?.swappableTokens) || result.errors?.length)
+          throw new Error('Token metadata unavailable');
         const tokens = new Map<string, TokenMetadata>();
         for (const token of result.data.swappableTokens) {
-          if (token?.chain?.chainId !== SOURCE_CHAIN_ID || typeof token.address !== 'string' || !token.info) continue;
+          if (
+            token?.chain?.chainId !== SOURCE_CHAIN_ID ||
+            typeof token.address !== 'string' ||
+            !token.info
+          )
+            continue;
           tokens.set(token.address.toLowerCase(), token);
         }
         return tokens;
@@ -56,15 +74,22 @@ export function createTokenMetadataLoader(fetcher: typeof fetch = fetch) {
 
   return async (assets: Asset[]): Promise<Asset[]> => {
     if (!assets.length) return assets;
-    const addresses = [...new Set(assets.map(asset => asset.address.toLowerCase()))].sort();
+    const addresses = [...new Set(assets.map((asset) => asset.address.toLowerCase()))].sort();
     const tokens = await load(addresses);
-    return assets.map(asset => {
+    return assets.map((asset) => {
       const token = tokens.get(asset.address.toLowerCase());
       if (!token || token.info.decimals !== asset.decimals) return asset;
       return {
         ...asset,
-        name: typeof token.info.name === 'string' && token.info.name.trim() ? token.info.name : asset.name,
-        icon: typeof token.info.icon === 'string' && token.info.icon.startsWith('https://images.aave.com/') ? token.info.icon : asset.icon,
+        name:
+          typeof token.info.name === 'string' && token.info.name.trim()
+            ? token.info.name
+            : asset.name,
+        icon:
+          typeof token.info.icon === 'string' &&
+          token.info.icon.startsWith('https://images.aave.com/')
+            ? token.info.icon
+            : asset.icon,
       };
     });
   };

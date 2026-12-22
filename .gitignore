@@ -10,3 +10,4 @@ apps/indexer/generated/
 !.env.example
 *.tsbuildinfo
 .DS_Store
+.husky/_/

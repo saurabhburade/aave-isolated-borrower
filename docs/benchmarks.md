@@ -4,13 +4,13 @@ Contract coverage was refreshed on November 28, 2026 using the expanded 64-test 
 
 ## Environment
 
-| Setting | Value |
-| --- | --- |
-| Foundry | 1.7.1 (`4072e487`) |
-| Solidity | 0.8.24 |
-| Gas report optimizer | Enabled, 200 runs |
-| EVM target | Cancun |
-| via IR | Disabled |
+| Setting              | Value              |
+| -------------------- | ------------------ |
+| Foundry              | 1.7.1 (`4072e487`) |
+| Solidity             | 0.8.24             |
+| Gas report optimizer | Enabled, 200 runs  |
+| EVM target           | Cancun             |
+| via IR               | Disabled           |
 
 ## Contract coverage
 
@@ -18,14 +18,14 @@ Measured across executable Solidity contracts in `contracts/src`. All **64 local
 
 ### Solidity breakdown
 
-| File | Lines | Statements | Branches | Functions |
-| --- | ---: | ---: | ---: | ---: |
-| `PositionAccount.sol` | 100.00% (79/79) | 100.00% (127/127) | 100.00% (22/22) | 100.00% (11/11) |
-| `PositionFactory.sol` | 100.00% (15/15) | 100.00% (21/21) | 100.00% (3/3) | 100.00% (3/3) |
-| `SafeToken.sol` | 100.00% (6/6) | 100.00% (8/8) | 100.00% (2/2) | 100.00% (1/1) |
-| `adapters/AaveV3Actions.sol` | 100.00% (53/53) | 100.00% (85/85) | 100.00% (18/18) | 100.00% (4/4) |
-| `adapters/AaveV4Actions.sol` | 100.00% (54/54) | 100.00% (84/84) | 100.00% (16/16) | 100.00% (4/4) |
-| **Total** | **100.00% (207/207)** | **100.00% (325/325)** | **100.00% (61/61)** | **100.00% (23/23)** |
+| File                         |                 Lines |            Statements |            Branches |           Functions |
+| ---------------------------- | --------------------: | --------------------: | ------------------: | ------------------: |
+| `PositionAccount.sol`        |       100.00% (79/79) |     100.00% (127/127) |     100.00% (22/22) |     100.00% (11/11) |
+| `PositionFactory.sol`        |       100.00% (15/15) |       100.00% (21/21) |       100.00% (3/3) |       100.00% (3/3) |
+| `SafeToken.sol`              |         100.00% (6/6) |         100.00% (8/8) |       100.00% (2/2) |       100.00% (1/1) |
+| `adapters/AaveV3Actions.sol` |       100.00% (53/53) |       100.00% (85/85) |     100.00% (18/18) |       100.00% (4/4) |
+| `adapters/AaveV4Actions.sol` |       100.00% (54/54) |       100.00% (84/84) |     100.00% (16/16) |       100.00% (4/4) |
+| **Total**                    | **100.00% (207/207)** | **100.00% (325/325)** | **100.00% (61/61)** | **100.00% (23/23)** |
 
 ### Test scope
 
@@ -74,8 +74,8 @@ The [benchmark suite](../contracts/test/GasBenchmarks.t.sol) contains **28 succe
 
 ### Deployment
 
-| Operation | Gas | Measurement |
-| --- | ---: | --- |
+| Operation                |       Gas | Measurement                                     |
+| ------------------------ | --------: | ----------------------------------------------- |
 | Deploy `PositionFactory` | 3,154,674 | Section snapshot around `new PositionFactory()` |
 
 Factory deployment is a separate setup cost. Each account-creation row below includes deploying and initializing its own `PositionAccount`, but excludes deploying the factory.
@@ -84,51 +84,51 @@ Factory deployment is a separate setup cost. Each account-creation row below inc
 
 Both versions use a single collateral asset and identical token amounts. Funding assets and actions refer to the arrays passed to `createPosition` or `execute`. Idle recovery calls `recoverIdle` directly.
 
-| Operation | Funding assets | Actions | V3 gas | V4 gas |
-| --- | ---: | --- | ---: | ---: |
-| Create account and supply collateral | 1 | 1 | 2,599,542 | 2,616,668 |
-| Create account, supply, and borrow | 1 | 2 | 2,671,213 | 2,693,237 |
-| Add to existing collateral | 1 | 1 | 118,441 | 116,190 |
-| Withdraw part of the collateral | 0 | 1 | 99,464 | 96,325 |
-| Borrow more | 0 | 1 | 102,631 | 106,153 |
-| Repay part of the debt | 1 | 1 | 120,122 | 115,611 |
-| Repay all debt and refund excess funding | 1 | 1 | 122,744 | 118,232 |
-| Repay all debt and withdraw all collateral | 1 | 2 | 175,058 | 170,359 |
-| Add collateral and borrow in one batch | 1 | 2 | 177,705 | 179,372 |
-| Recover idle tokens | 0 | Direct call | 51,364 | 51,364 |
+| Operation                                  | Funding assets | Actions     |    V3 gas |    V4 gas |
+| ------------------------------------------ | -------------: | ----------- | --------: | --------: |
+| Create account and supply collateral       |              1 | 1           | 2,599,542 | 2,616,668 |
+| Create account, supply, and borrow         |              1 | 2           | 2,671,213 | 2,693,237 |
+| Add to existing collateral                 |              1 | 1           |   118,441 |   116,190 |
+| Withdraw part of the collateral            |              0 | 1           |    99,464 |    96,325 |
+| Borrow more                                |              0 | 1           |   102,631 |   106,153 |
+| Repay part of the debt                     |              1 | 1           |   120,122 |   115,611 |
+| Repay all debt and refund excess funding   |              1 | 1           |   122,744 |   118,232 |
+| Repay all debt and withdraw all collateral |              1 | 2           |   175,058 |   170,359 |
+| Add collateral and borrow in one batch     |              1 | 2           |   177,705 |   179,372 |
+| Recover idle tokens                        |              0 | Direct call |    51,364 |    51,364 |
 
 ### V4 baskets and configuration
 
 The two-collateral scenarios supply both assets into the same position account. They exercise batch funding, collateral configuration, and withdrawal of both balances.
 
-| Operation | Funding assets | Actions | Gas |
-| --- | ---: | ---: | ---: |
-| Create account with two collateral assets | 2 | 2 | 2,711,062 |
-| Create account with two collateral assets and borrow | 2 | 3 | 2,786,874 |
-| Add a second collateral asset | 1 | 1 | 145,853 |
-| Repay all debt and withdraw both collateral assets | 1 | 3 | 218,135 |
-| Disable one collateral asset | 0 | 1 | 63,360 |
-| Enable one collateral asset | 0 | 1 | 67,300 |
-| Refresh configuration and risk premium | 0 | 1 | 49,691 |
+| Operation                                            | Funding assets | Actions |       Gas |
+| ---------------------------------------------------- | -------------: | ------: | --------: |
+| Create account with two collateral assets            |              2 |       2 | 2,711,062 |
+| Create account with two collateral assets and borrow |              2 |       3 | 2,786,874 |
+| Add a second collateral asset                        |              1 |       1 |   145,853 |
+| Repay all debt and withdraw both collateral assets   |              1 |       3 |   218,135 |
+| Disable one collateral asset                         |              0 |       1 |    63,360 |
+| Enable one collateral asset                          |              0 |       1 |    67,300 |
+| Refresh configuration and risk premium               |              0 |       1 |    49,691 |
 
 ### Workloads
 
-| Parameter | Fixture |
-| --- | --- |
-| Collateral tokens | Mock ERC-20 tokens, 18 decimals |
-| Debt token | Mock ERC-20 token, 6 decimals |
-| New single-collateral account | Supply 10 collateral tokens; borrow 2 debt tokens where specified |
-| New two-collateral account | Supply 10 first-collateral tokens and 5 second-collateral tokens; borrow 2 debt tokens where specified |
-| Existing account | 10 collateral tokens and 2 debt tokens |
-| Existing V4 basket | 10 first-collateral tokens, 5 second-collateral tokens, and 2 debt tokens |
-| Partial supply or withdrawal | 1 collateral token |
-| Additional borrowing or partial repayment | 1 debt token |
-| Full repayment | Fund 3 debt tokens, repay the 2-token debt with `uint256.max`, refund the remaining token |
-| Single-collateral closure | Fund 2 debt tokens, repay all debt, withdraw all collateral |
-| Basket closure | Fund 2 debt tokens, repay all debt, withdraw both collateral assets |
-| Idle recovery | Recover 1 collateral token held directly by the account |
-| Collateral toggles | Disable or re-enable the second collateral while retaining its supplied balance |
-| Execution limits | Minimum health factor 1.1; maximum borrow rate `1e26` ray; deadline one day after the test timestamp |
+| Parameter                                 | Fixture                                                                                                |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| Collateral tokens                         | Mock ERC-20 tokens, 18 decimals                                                                        |
+| Debt token                                | Mock ERC-20 token, 6 decimals                                                                          |
+| New single-collateral account             | Supply 10 collateral tokens; borrow 2 debt tokens where specified                                      |
+| New two-collateral account                | Supply 10 first-collateral tokens and 5 second-collateral tokens; borrow 2 debt tokens where specified |
+| Existing account                          | 10 collateral tokens and 2 debt tokens                                                                 |
+| Existing V4 basket                        | 10 first-collateral tokens, 5 second-collateral tokens, and 2 debt tokens                              |
+| Partial supply or withdrawal              | 1 collateral token                                                                                     |
+| Additional borrowing or partial repayment | 1 debt token                                                                                           |
+| Full repayment                            | Fund 3 debt tokens, repay the 2-token debt with `uint256.max`, refund the remaining token              |
+| Single-collateral closure                 | Fund 2 debt tokens, repay all debt, withdraw all collateral                                            |
+| Basket closure                            | Fund 2 debt tokens, repay all debt, withdraw both collateral assets                                    |
+| Idle recovery                             | Recover 1 collateral token held directly by the account                                                |
+| Collateral toggles                        | Disable or re-enable the second collateral while retaining its supplied balance                        |
+| Execution limits                          | Minimum health factor 1.1; maximum borrow rate `1e26` ray; deadline one day after the test timestamp   |
 
 The owner starts with nonzero token balances and sufficient funding. Required owner-to-account approvals are established before measurement. Every scenario starts from a fresh copy of the setup state; one test's mutations cannot affect another's baseline.
 

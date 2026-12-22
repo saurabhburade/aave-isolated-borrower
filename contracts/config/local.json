@@ -16,9 +16,7 @@
       "implementation": "0x4295fe69b3e978eb511e4558b4407ad871612fcb",
       "implementationCodeHash": "0xe334f592d8ff872871487568216f48dfbe98822bbf8c9c2ec55242db3a07028e",
       "implementationKind": "erc1967-proxy",
-      "reserveIds": [
-        "0"
-      ],
+      "reserveIds": ["0"],
       "assets": [
         {
           "id": "v3-weth",
@@ -49,11 +47,7 @@
       "implementation": "0xabd0e26fe17bde4f1f1187ed8aa80c274e03d8b5",
       "implementationCodeHash": "0x41b906d98443c68139467f7bfd8194e361c8d488c55a3cded7ecbf30c9b42eb6",
       "implementationKind": "erc1967-proxy",
-      "reserveIds": [
-        "0",
-        "1",
-        "7"
-      ],
+      "reserveIds": ["0", "1", "7"],
       "assets": [
         {
           "id": "v4-weth",
@@ -92,13 +86,8 @@
       "implementation": "0x7a603b734ea48cd02ef38671b6cd3e06573f7450",
       "implementationCodeHash": "0x69f5f22ff1114b0b6e16fb1a3991171ff9c7154dfd95e156f7a29cefc33202c9",
       "implementationKind": "erc1967-proxy",
-      "preferredDebtReserveIds": [
-        "7"
-      ],
-      "reserveIds": [
-        "0",
-        "7"
-      ],
+      "preferredDebtReserveIds": ["7"],
+      "reserveIds": ["0", "7"],
       "assets": [
         {
           "id": "v4-bluechip-weth",

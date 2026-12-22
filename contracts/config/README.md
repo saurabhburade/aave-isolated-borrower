@@ -2,10 +2,10 @@
 
 Deployment manifests identify the factory and protocol contracts used by the application. The backend verifies their chain, addresses, and code hashes before enabling execution.
 
-| File | Purpose |
-| --- | --- |
+| File                     | Purpose                                                                                                |
+| ------------------------ | ------------------------------------------------------------------------------------------------------ |
 | `verified-ethereum.json` | Reference Ethereum V3 Pool and V4 Main Spoke identities, implementation hashes, and lifecycle evidence |
-| `local.json` | Factory deployment and optional market pins for the local Ethereum fork |
+| `local.json`             | Factory deployment and optional market pins for the local Ethereum fork                                |
 
 The reference manifest has no public application factory. Local execution uses Anvil chain 31337.
 

@@ -1,0 +1,102 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**",
+      "!!**/node_modules",
+      "!!**/.next",
+      "!!**/.turbo",
+      "!!**/.envio",
+      "!!apps/web/next-env.d.ts",
+      "!!apps/indexer/envio-env.d.ts",
+      "!!apps/indexer/generated",
+      "!!contracts/out",
+      "!!contracts/cache",
+      "!!contracts/broadcast",
+      "!!contracts/snapshots",
+      "!!apps/web/src/components/charts",
+      "!!apps/web/src/app/reference-globals.css",
+      "!!apps/web/src/components/ui/card.tsx",
+      "!!apps/web/src/components/ui/input-group.tsx",
+      "!!apps/web/src/components/ui/field.tsx",
+      "!!apps/web/src/components/ui/label.tsx",
+      "!!apps/web/src/components/ui/accordion.tsx",
+      "!!apps/web/src/components/ui/tooltip.tsx",
+      "!!apps/web/src/components/ui/alert.tsx",
+      "!!apps/web/src/components/ui/toggle-group.tsx",
+      "!!apps/web/src/components/ui/dialog.tsx",
+      "!!apps/web/src/components/ui/badge.tsx",
+      "!!apps/web/src/components/ui/table.tsx",
+      "!!apps/web/src/components/ui/separator.tsx",
+      "!!apps/web/src/components/ui/button.tsx",
+      "!!apps/web/src/components/ui/toggle.tsx",
+      "!!apps/web/src/components/ui/info-tip.tsx",
+      "!!apps/web/src/components/ui/dropdown-menu.tsx",
+      "!!apps/web/src/components/ui/textarea.tsx",
+      "!!apps/web/src/components/ui/input.tsx",
+      "!!apps/web/src/components/ui/skeleton.tsx",
+      "!!apps/web/public"
+    ]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "correctness": {
+        "useExhaustiveDependencies": "off"
+      },
+      "style": {
+        "noNonNullAssertion": "off"
+      }
+    }
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "single",
+      "semicolons": "always",
+      "trailingCommas": "all"
+    }
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["**/*.test.ts", "**/*.test.mjs"],
+      "linter": {
+        "rules": {
+          "suspicious": {
+            "noExplicitAny": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["**/*.css"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDescendingSpecificity": "off"
+          },
+          "complexity": {
+            "noImportantStyles": "off"
+          }
+        }
+      }
+    }
+  ]
+}

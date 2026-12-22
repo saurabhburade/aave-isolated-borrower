@@ -7,11 +7,13 @@ const upstream = 'http://127.0.0.1:8557';
 // Keep wallet-signed submissions available, but never expose unlocked accounts,
 // node-side signing, or Anvil's state mutation methods through the wallet port.
 function allowedMethod(method) {
-  return typeof method === 'string'
-    && (method.startsWith('eth_') || ['net_version', 'web3_clientVersion'].includes(method))
-    && !['eth_accounts', 'eth_sendTransaction'].includes(method)
-    && (!method.startsWith('eth_send') || method === 'eth_sendRawTransaction')
-    && !method.startsWith('eth_sign');
+  return (
+    typeof method === 'string' &&
+    (method.startsWith('eth_') || ['net_version', 'web3_clientVersion'].includes(method)) &&
+    !['eth_accounts', 'eth_sendTransaction'].includes(method) &&
+    (!method.startsWith('eth_send') || method === 'eth_sendRawTransaction') &&
+    !method.startsWith('eth_sign')
+  );
 }
 
 export function createWalletRpcProxy(target = upstream) {
@@ -25,7 +27,10 @@ export function createWalletRpcProxy(target = upstream) {
       response.setHeader('Access-Control-Allow-Origin', origin);
       response.setHeader('Vary', 'Origin, Access-Control-Request-Headers');
       response.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-      const headers = (request.headers['access-control-request-headers'] ?? 'content-type').split(',').map((header) => header.trim()).filter(Boolean);
+      const headers = (request.headers['access-control-request-headers'] ?? 'content-type')
+        .split(',')
+        .map((header) => header.trim())
+        .filter(Boolean);
       if (headers.some((header) => !/^[a-z0-9-]+$/i.test(header))) {
         response.writeHead(400).end('Invalid preflight headers');
         return;
@@ -39,7 +44,9 @@ export function createWalletRpcProxy(target = upstream) {
       return;
     }
     if (request.method === 'GET' && request.url === '/health') {
-      response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ upstream: target }));
+      response
+        .writeHead(200, { 'content-type': 'application/json' })
+        .end(JSON.stringify({ upstream: target }));
       return;
     }
     if (request.method !== 'POST') {
@@ -73,7 +80,9 @@ export function createWalletRpcProxy(target = upstream) {
 
     try {
       const result = await fetch(target, {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body,
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body,
         signal: AbortSignal.timeout(30_000),
       });
       const resultBody = Buffer.from(await result.arrayBuffer());
@@ -86,6 +95,9 @@ export function createWalletRpcProxy(target = upstream) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const server = createWalletRpcProxy();
-  server.listen(8556, '127.0.0.1', () => console.log(`Local wallet RPC: http://127.0.0.1:8556 → ${upstream}`));
-  for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => server.close(() => process.exit(0)));
+  server.listen(8556, '127.0.0.1', () =>
+    console.log(`Local wallet RPC: http://127.0.0.1:8556 → ${upstream}`),
+  );
+  for (const signal of ['SIGINT', 'SIGTERM'])
+    process.on(signal, () => server.close(() => process.exit(0)));
 }

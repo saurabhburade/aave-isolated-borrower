@@ -123,20 +123,20 @@ The following files match the reference byte for byte (SHA-256-equivalent conten
 
 Full scope: borrow workspace and shared components, Next.js/React, existing CSS/Tailwind 4 styling. Native contracts and transaction authority were unchanged.
 
-| Category | Evidence | Result |
-| --- | --- | --- |
-| Typography | Current reference stylesheet, copied field/card/button source, desktop/mobile screenshots | Reference type scale restored; oversized introduction removed |
-| Surfaces | Original card/input-group/picker/dialog source, both themes | Original radii/surfaces retained; conflicting global border override removed |
-| Animations | Copied chart/loading source, browser run with reduced motion | No new entrance choreography; 10% animation-panel replay not verified |
-| Icons | Original local brand/token/network assets, header/widget screenshots | Reference artwork and controls reused |
-| Performance | History endpoint, native quote lifecycle, build | History cache and in-flight reuse verified; no synthetic chart data |
+| Category    | Evidence                                                                                  | Result                                                                       |
+| ----------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Typography  | Current reference stylesheet, copied field/card/button source, desktop/mobile screenshots | Reference type scale restored; oversized introduction removed                |
+| Surfaces    | Original card/input-group/picker/dialog source, both themes                               | Original radii/surfaces retained; conflicting global border override removed |
+| Animations  | Copied chart/loading source, browser run with reduced motion                              | No new entrance choreography; 10% animation-panel replay not verified        |
+| Icons       | Original local brand/token/network assets, header/widget screenshots                      | Reference artwork and controls reused                                        |
+| Performance | History endpoint, native quote lifecycle, build                                           | History cache and in-flight reuse verified; no synthetic chart data          |
 
-| Severity | Location | Before | After | Why |
-| --- | --- | --- | --- | --- |
-| High | Borrow layout | Large introductory block; form in the wide left column | Copied chart-left / 400px borrow-right composition | Restores the reference hierarchy and primary task focus |
-| Medium | Shared primitives | Rewritten approximations and conflicting global styles | Original source files with small prop adapters | Preserves actual spacing, borders, sizing, and focus states |
-| Medium | Rate history | Chart omitted | Copied interactive chart backed by real Aave observations | Restores the central analytical surface without invented values |
-| Medium | Position preview | Dense technical text | Copied compact 2×2 metrics with expandable account details | Keeps key risk metrics scannable while retaining exact identity |
+| Severity | Location          | Before                                                 | After                                                      | Why                                                             |
+| -------- | ----------------- | ------------------------------------------------------ | ---------------------------------------------------------- | --------------------------------------------------------------- |
+| High     | Borrow layout     | Large introductory block; form in the wide left column | Copied chart-left / 400px borrow-right composition         | Restores the reference hierarchy and primary task focus         |
+| Medium   | Shared primitives | Rewritten approximations and conflicting global styles | Original source files with small prop adapters             | Preserves actual spacing, borders, sizing, and focus states     |
+| Medium   | Rate history      | Chart omitted                                          | Copied interactive chart backed by real Aave observations  | Restores the central analytical surface without invented values |
+| Medium   | Position preview  | Dense technical text                                   | Copied compact 2×2 metrics with expandable account details | Keeps key risk metrics scannable while retaining exact identity |
 
 Considered and rejected: copying the allocation optimizer would violate the one-market account model; copying unrelated history providers would misrepresent supported venues. Those product bindings were adapted while retaining the visual component source.
 

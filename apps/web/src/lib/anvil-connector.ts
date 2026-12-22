@@ -1,5 +1,11 @@
+import {
+  type EIP1193Parameters,
+  type EIP1193RequestFn,
+  getAddress,
+  http,
+  type WalletRpcSchema,
+} from 'viem';
 import { createConnector } from 'wagmi';
-import { getAddress, http, type EIP1193Parameters, type EIP1193RequestFn, type WalletRpcSchema } from 'viem';
 import { LOCAL_CHAIN_ID, LOCAL_RPC_URL } from './validation.ts';
 
 // The same disposable account funded by pnpm local:fund. No private key is used.
@@ -7,8 +13,11 @@ export const ANVIL_ACCOUNT = getAddress('0xf39fd6e51aad88f6f4ce6ab8827279cfffb92
 const connectionKey = 'anvilLocal.connected';
 
 function assertLocalDevelopment() {
-  if (process.env.NODE_ENV !== 'development' || typeof window === 'undefined'
-    || !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)) {
+  if (
+    process.env.NODE_ENV !== 'development' ||
+    typeof window === 'undefined' ||
+    !['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+  ) {
     throw new Error('Anvil Local is only available in development on localhost.');
   }
 }
@@ -26,14 +35,18 @@ export function anvilConnector() {
     }
 
     function assertConnected() {
-      if (!connected) throw Object.assign(new Error('Connect Anvil Local before sending requests.'), { code: 4900 });
+      if (!connected)
+        throw Object.assign(new Error('Connect Anvil Local before sending requests.'), {
+          code: 4900,
+        });
     }
 
     const request = (async (args: EIP1193Parameters<WalletRpcSchema>) => {
       const { method, params } = args;
       assertConnected();
       // Keep approval/signing feedback visible before the local node submits.
-      if (method === 'eth_sendTransaction') await new Promise((resolve) => setTimeout(resolve, 1_500));
+      if (method === 'eth_sendTransaction')
+        await new Promise((resolve) => setTimeout(resolve, 1_500));
       // Recheck the node before every request, including every transaction.
       await assertLocalChain();
       assertConnected();
@@ -41,13 +54,26 @@ export function anvilConnector() {
       if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [ANVIL_ACCOUNT];
       if (method === 'eth_sendTransaction') {
         const transaction = params[0];
-        if (transaction.from?.toLowerCase() !== ANVIL_ACCOUNT.toLowerCase()
-          || ('chainId' in transaction && transaction.chainId !== undefined && Number(transaction.chainId) !== LOCAL_CHAIN_ID)) {
+        if (
+          transaction.from?.toLowerCase() !== ANVIL_ACCOUNT.toLowerCase() ||
+          ('chainId' in transaction &&
+            transaction.chainId !== undefined &&
+            Number(transaction.chainId) !== LOCAL_CHAIN_ID)
+        ) {
           throw new Error('Anvil Local can only send from its test account on chain 31337.');
         }
         return rpc.request(args);
       }
-      if (method.startsWith('eth_get') || ['eth_call', 'eth_estimateGas', 'eth_gasPrice', 'eth_maxPriorityFeePerGas', 'eth_feeHistory'].includes(method)) {
+      if (
+        method.startsWith('eth_get') ||
+        [
+          'eth_call',
+          'eth_estimateGas',
+          'eth_gasPrice',
+          'eth_maxPriorityFeePerGas',
+          'eth_feeHistory',
+        ].includes(method)
+      ) {
         return rpc.request(args);
       }
       throw Object.assign(new Error(`Anvil Local does not support ${method}.`), { code: 4200 });
@@ -59,16 +85,21 @@ export function anvilConnector() {
       name: 'Anvil Local',
       type: 'anvilLocal',
       async connect({ chainId, withCapabilities } = {}) {
-        if (chainId !== undefined && chainId !== LOCAL_CHAIN_ID) throw new Error('Anvil Local only supports chain 31337.');
+        if (chainId !== undefined && chainId !== LOCAL_CHAIN_ID)
+          throw new Error('Anvil Local only supports chain 31337.');
         await assertLocalChain();
         const accounts = await rpc.request({ method: 'eth_accounts' });
         if (!accounts.some((account) => account.toLowerCase() === ANVIL_ACCOUNT.toLowerCase())) {
-          throw new Error('The funded Anvil test account is unavailable. Start the fork with pnpm fork.');
+          throw new Error(
+            'The funded Anvil test account is unavailable. Start the fork with pnpm fork.',
+          );
         }
         await config.storage?.setItem(connectionKey, true);
         connected = true;
         return {
-          accounts: (withCapabilities ? [{ address: ANVIL_ACCOUNT, capabilities: {} }] : [ANVIL_ACCOUNT]) as never,
+          accounts: (withCapabilities
+            ? [{ address: ANVIL_ACCOUNT, capabilities: {} }]
+            : [ANVIL_ACCOUNT]) as never,
           chainId: LOCAL_CHAIN_ID,
         };
       },
@@ -86,12 +117,13 @@ export function anvilConnector() {
         return LOCAL_CHAIN_ID;
       },
       async getProvider({ chainId } = {}) {
-        if (chainId !== undefined && chainId !== LOCAL_CHAIN_ID) throw new Error('Anvil Local only supports chain 31337.');
+        if (chainId !== undefined && chainId !== LOCAL_CHAIN_ID)
+          throw new Error('Anvil Local only supports chain 31337.');
         return provider;
       },
       async isAuthorized() {
         try {
-          if (!await config.storage?.getItem(connectionKey)) return false;
+          if (!(await config.storage?.getItem(connectionKey))) return false;
           await this.connect();
           return true;
         } catch {
@@ -100,14 +132,17 @@ export function anvilConnector() {
         }
       },
       async switchChain({ chainId }) {
-        const chain = config.chains.find((chain) => chain.id === chainId && chain.id === LOCAL_CHAIN_ID);
+        const chain = config.chains.find(
+          (chain) => chain.id === chainId && chain.id === LOCAL_CHAIN_ID,
+        );
         if (!chain) throw new Error('Anvil Local only supports chain 31337.');
         await assertLocalChain();
         config.emitter.emit('change', { chainId });
         return chain;
       },
       onAccountsChanged(accounts) {
-        if (!accounts.length || accounts[0].toLowerCase() !== ANVIL_ACCOUNT.toLowerCase()) this.onDisconnect();
+        if (!accounts.length || accounts[0].toLowerCase() !== ANVIL_ACCOUNT.toLowerCase())
+          this.onDisconnect();
         else config.emitter.emit('change', { accounts: [ANVIL_ACCOUNT] });
       },
       onChainChanged(chainId) {

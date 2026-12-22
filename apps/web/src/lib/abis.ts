@@ -25,8 +25,14 @@ export const v3PoolAbi = parseAbi([
   'function getUserAccountData(address user) view returns (uint256 totalCollateralBase,uint256 totalDebtBase,uint256 availableBorrowsBase,uint256 currentLiquidationThreshold,uint256 ltv,uint256 healthFactor)',
 ]);
 
-export const v3ProviderAbi = parseAbi(['function getPriceOracle() view returns (address)', 'function getPool() view returns (address)']);
-export const v3OracleAbi = parseAbi(['function BASE_CURRENCY() view returns (address)', 'function BASE_CURRENCY_UNIT() view returns (uint256)']);
+export const v3ProviderAbi = parseAbi([
+  'function getPriceOracle() view returns (address)',
+  'function getPool() view returns (address)',
+]);
+export const v3OracleAbi = parseAbi([
+  'function BASE_CURRENCY() view returns (address)',
+  'function BASE_CURRENCY_UNIT() view returns (uint256)',
+]);
 
 export const v4HubAbi = parseAbi([
   'function getAssetDrawnRate(uint256 assetId) view returns (uint256)',

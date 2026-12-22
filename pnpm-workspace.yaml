@@ -3,8 +3,8 @@ packages:
   - apps/indexer
   - contracts
 minimumReleaseAgeExclude:
-  - '@types/node@26.6.10'
-  - '@types/react@19.3.1'
+  - "@types/node@26.6.10"
+  - "@types/react@19.3.1"
   - lucide-react@1.80.0
 allowBuilds:
   bufferutil: false

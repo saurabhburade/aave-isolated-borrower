@@ -2,7 +2,13 @@ import type { Asset, Position } from './domain.ts';
 
 export const MIN_WITHDRAWAL_HEALTH_FACTOR = 1_060_000_000_000_000_000n;
 
-export function managementWarning({ kind, position, asset, fullRepayment, useMax }: {
+export function managementWarning({
+  kind,
+  position,
+  asset,
+  fullRepayment,
+  useMax,
+}: {
   kind: 'repay' | 'supply' | 'withdraw';
   position: Position;
   asset?: Asset;
@@ -19,9 +25,11 @@ export function managementWarning({ kind, position, asset, fullRepayment, useMax
       : `You're repaying the full ${asset.symbol} debt. Other debts in this position remain open.`;
   }
   if (kind === 'supply') {
-    const collateralTokens = new Set(position.collaterals
-      .filter(balance => balance.collateralEnabled && Number(balance.amount) > 0)
-      .map(balance => balance.asset.address.toLowerCase()));
+    const collateralTokens = new Set(
+      position.collaterals
+        .filter((balance) => balance.collateralEnabled && Number(balance.amount) > 0)
+        .map((balance) => balance.asset.address.toLowerCase()),
+    );
     if (collateralTokens.size === 1 && !collateralTokens.has(asset.address.toLowerCase())) {
       return `Adding ${asset.symbol} makes this a cross-margin position. Both collateral tokens will back this position's debt.`;
     }

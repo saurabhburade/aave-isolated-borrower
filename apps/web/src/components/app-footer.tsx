@@ -7,7 +7,9 @@ export function AppFooter() {
     <footer className="app-footer">
       <div className="shell-inner footer-inner">
         <nav className="footer-links" aria-label="Footer navigation">
-          <a href="https://x.com/saurabh_evm" target="_blank" rel="noopener noreferrer">Built by saurabh_evm</a>
+          <a href="https://x.com/saurabh_evm" target="_blank" rel="noopener noreferrer">
+            Built by saurabh_evm
+          </a>
         </nav>
         <nav className="footer-protocols" aria-label="Underlying protocols">
           <span>Powered by</span>

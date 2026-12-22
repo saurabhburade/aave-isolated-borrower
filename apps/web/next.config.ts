@@ -1,4 +1,5 @@
 import type { NextConfig } from 'next';
+
 const config: NextConfig = {
   devIndicators: false,
   agentRules: false,
@@ -14,7 +15,14 @@ const config: NextConfig = {
     contentSecurityPolicy: "default-src 'none'; script-src 'none'; sandbox;",
   },
   async headers() {
-    return [{ source: '/tokens/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' }] }];
+    return [
+      {
+        source: '/tokens/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'public, max-age=604800, stale-while-revalidate=86400' },
+        ],
+      },
+    ];
   },
 };
 export default config;

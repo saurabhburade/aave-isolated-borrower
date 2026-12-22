@@ -19,9 +19,22 @@
     "indexer:sync": "pnpm --filter @aave-isolated/indexer sync-local-config",
     "check:contracts": "pnpm --filter @aave-isolated/contracts exec forge fmt --check",
     "local:fund:all": "pnpm --filter @aave-isolated/web exec node --experimental-strip-types scripts/faucet-local.mjs",
-    "local:fund:usdt": "LOCAL_FAUCET_TOKENS=USDT pnpm --filter @aave-isolated/web exec node --experimental-strip-types scripts/faucet-local.mjs"
+    "local:fund:usdt": "LOCAL_FAUCET_TOKENS=USDT pnpm --filter @aave-isolated/web exec node --experimental-strip-types scripts/faucet-local.mjs",
+    "lint": "biome check . --error-on-warnings && eslint . --max-warnings 0",
+    "lint:fix": "biome check --write . --error-on-warnings && eslint . --fix --max-warnings 0",
+    "format": "biome format --write . && pnpm --filter @aave-isolated/contracts exec forge fmt",
+    "format:check": "biome format . && pnpm check:contracts",
+    "lint:staged": "lint-staged",
+    "check": "pnpm lint && pnpm typecheck && pnpm test && pnpm check:contracts",
+    "prepare": "husky"
   },
   "devDependencies": {
-    "turbo": "2.11.13"
+    "turbo": "2.11.13",
+    "@biomejs/biome": "2.6.11",
+    "eslint": "9.39.4",
+    "eslint-config-next": "16.4.6",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.1",
+    "typescript": "6.0.3"
   }
 }

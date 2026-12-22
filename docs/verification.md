@@ -4,19 +4,19 @@ Observed on 2026-11-25 in the integrated workspace. No files were staged or comm
 
 ## Commands and results
 
-| Check | Command | Result |
-| --- | --- | --- |
-| Static types | `pnpm typecheck` | Web and indexer passed |
-| Unit tests | `pnpm test` | 28 passed: 7 contract mock/unit, 19 web/domain/history/RPC, 2 indexer identity tests |
-| Contract formatting | `pnpm check:contracts` | Passed |
-| Production build | `pnpm build` | Contracts and Next.js production build passed |
-| Indexer generation | `pnpm --filter @aave-isolated/indexer codegen` | Passed |
-| Native lifecycle | `ETHEREUM_RPC_URL=http://127.0.0.1:8557 pnpm test:fork` | 2 passed, none skipped; actual V3 Pool and V4 Spoke |
-| Funded API integration | `pnpm --filter @aave-isolated/web test:integration` | Passed against the dRPC-backed local Ethereum fork |
-| Browser + wallet | `HEADLESS_CHROMIUM=<local-compatible-Chromium> RUN_LOCAL_WALLET_UI=1 pnpm --filter @aave-isolated/web test:browser` | Passed; disposable local wallet and browser context |
-| Setup syntax | `bash -n contracts/script/start-local.sh contracts/script/deploy-local.sh contracts/script/fund-local.sh` and `node --check contracts/script/rpc-throttle.mjs` | Passed |
-| Source scan | Authorized Aikido scan of 24 current UI/execution/deployment files, plus changed-file follow-up | No issues; no skipped paths |
-| Local credential patterns | Source-only scan excluding generated/dependency/build paths | No matching credential patterns |
+| Check                     | Command                                                                                                                                                        | Result                                                                               |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| Static types              | `pnpm typecheck`                                                                                                                                               | Web and indexer passed                                                               |
+| Unit tests                | `pnpm test`                                                                                                                                                    | 28 passed: 7 contract mock/unit, 19 web/domain/history/RPC, 2 indexer identity tests |
+| Contract formatting       | `pnpm check:contracts`                                                                                                                                         | Passed                                                                               |
+| Production build          | `pnpm build`                                                                                                                                                   | Contracts and Next.js production build passed                                        |
+| Indexer generation        | `pnpm --filter @aave-isolated/indexer codegen`                                                                                                                 | Passed                                                                               |
+| Native lifecycle          | `ETHEREUM_RPC_URL=http://127.0.0.1:8557 pnpm test:fork`                                                                                                        | 2 passed, none skipped; actual V3 Pool and V4 Spoke                                  |
+| Funded API integration    | `pnpm --filter @aave-isolated/web test:integration`                                                                                                            | Passed against the dRPC-backed local Ethereum fork                                   |
+| Browser + wallet          | `HEADLESS_CHROMIUM=<local-compatible-Chromium> RUN_LOCAL_WALLET_UI=1 pnpm --filter @aave-isolated/web test:browser`                                            | Passed; disposable local wallet and browser context                                  |
+| Setup syntax              | `bash -n contracts/script/start-local.sh contracts/script/deploy-local.sh contracts/script/fund-local.sh` and `node --check contracts/script/rpc-throttle.mjs` | Passed                                                                               |
+| Source scan               | Authorized Aikido scan of 24 current UI/execution/deployment files, plus changed-file follow-up                                                                | No issues; no skipped paths                                                          |
+| Local credential patterns | Source-only scan excluding generated/dependency/build paths                                                                                                    | No matching credential patterns                                                      |
 
 The exact browser executable used was `/Users/saurabh/Library/Caches/ms-playwright/chromium_headless_shell-1200/chrome-headless-shell-mac-arm64/chrome-headless-shell`. Local browser launch required desktop sandbox approval. The test uses an isolated Chromium context; it never reads or changes the personal browser profile.
 
@@ -64,7 +64,6 @@ The design kit remains in `apps/web/src/components/ui`. `MotionButton` composes 
 
 Fresh checks: web `typecheck` and production `build` passed, `pnpm test` passed 28 tests, and the complete local wallet/browser flow passed. `scripts/check-motion.cjs` observed a normal press scale of **0.960** and a reduced-motion scale of **1.000**, with working pointer/keyboard activation, retained shadcn variant/size attributes, one settled decorative icon, and no page errors. Aikido scanned eight changed UI/script files without issues or skipped paths.
 
-
 ## Dynamic market discovery - November 25, 2026
 
 - Web type checking and 64 unit/script tests passed, covering catalog-based V3/V4 discovery without manifest entries, selected-market/token inventories, foreign-chain and arbitrary-venue rejection, factory/venue pins, failed-read retry, block-hash cache invalidation, and exact multi-Hub debt-reserve binding.
@@ -75,18 +74,15 @@ Fresh checks: web `typecheck` and production `build` passed, `pnpm test` passed 
 - The optimized web production build passed (existing wallet SDK dependency warnings remain).
 - During final live verification the local web server stopped and was restarted. Anvil on port 8557 remained listening but stopped answering chain-ID and state-export requests. A process sample showed multiple workers waiting on backend locks. Restarting only the read-only upstream proxy did not recover the fork. No Anvil reset or position-state deletion was performed. The latest ready-review and retry UI checks therefore used isolated API/RPC fixtures; earlier Lido quote/review checks completed against the live fork.
 
-
 ## Snapshot recovery - November 26, 2026
 
 The stopped fork and wallet proxy were restored from `/tmp/aave-local-anvil-state.json` after verifying its factory bytecode hash against `contracts/config/local.json`. The restored block was 26491059; the saved snapshot contained 58 accounts and seven transactions. Both port 8557 and wallet port 8556 returned HTTP 200 and chain 31337. Read-only checks confirmed 1,000 WETH and 1,000,000 USDC for the local test owner. `/api/markets?summary=true` returned 21 candidates with fresh factory availability, and the app returned an executable 1 WETH / 2 USDC V3 quote with a fresh signing plan. No factory redeployment or local position-reset operation was needed. The resumed fork periodically saves checkpoints to `contracts/cache/anvil-restored-state.json`. A cold quote took about 58 seconds, so the browser quote timeout was extended to 90 seconds; checking stays visible and failed checks remain retryable.
 
 The final live browser check passed against the restored fork: it connected the disposable wallet, obtained an executable dynamic Lido quote with a prepared signing plan, opened review directly at Approve & sign without another preparation request, and successfully retried injected failed/empty quote responses. No transactions were submitted by these checks.
 
-
 ## Confirmation waiting - November 26, 2026
 
 The transaction flow explicitly waits for one receipt confirmation, then polls fresh position state instead of stopping after one native read. Status copy now says “Transaction confirmed” while that read catches up. Seven focused tests cover retries after unavailable/absent/stale/old-block state, account/owner/venue/chain mismatches, transport/malformed-response errors, management closure, bounded timeout, in-flight cancellation and a response completing after dismissal. The cancellation-response regression was observed failing before its guard was added. Web type checking and all 71 tests passed.
-
 
 ## Confirmed position listing — November 26, 2026
 
