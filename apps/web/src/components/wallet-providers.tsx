@@ -1,7 +1,7 @@
 'use client';
 
 import { connectorsForWallets, RainbowKitProvider, type Wallet } from '@rainbow-me/rainbowkit';
-import { injectedWallet } from '@rainbow-me/rainbowkit/wallets';
+import { injectedWallet, walletConnectWallet } from '@rainbow-me/rainbowkit/wallets';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { defineChain, http } from 'viem';
@@ -32,20 +32,21 @@ const anvilWallet = (): Wallet => ({
   createConnector: (walletDetails) =>
     createConnector((config) => ({ ...anvilConnector()(config), ...walletDetails })),
 });
-// No WalletConnect client or project is created. Local signing is development-only.
+const projectId = process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID?.trim() ?? '';
 const connectors = connectorsForWallets(
   [
     ...(process.env.NODE_ENV === 'development'
       ? [{ groupName: 'Local development', wallets: [anvilWallet] }]
       : []),
     { groupName: 'Browser wallets', wallets: [injectedWallet] },
+    ...(projectId ? [{ groupName: 'Mobile wallets', wallets: [walletConnectWallet] }] : []),
   ],
-  { appName: 'Aave positions', projectId: '' },
+  { appName: 'Aave positions', projectId },
 );
 const publicTransport = (chainId: number) =>
   http(publicConfig.deployments.find((candidate) => candidate.chainId === chainId)?.rpcUrl);
 const config = createConfig({
-  chains: [localFork, mainnet, base, avalanche],
+  chains: [mainnet, base, avalanche, localFork],
   connectors,
   transports: {
     [localFork.id]: http('http://127.0.0.1:8557'),

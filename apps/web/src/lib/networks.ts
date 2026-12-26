@@ -17,14 +17,14 @@ export const networks: Network[] = [
   {
     id: 8453,
     name: 'Base',
-    logo: '',
+    logo: '/networks/base.svg',
     quotingEnabled: true,
     explorerUrl: 'https://basescan.org',
   },
   {
     id: 43114,
     name: 'Avalanche C-Chain',
-    logo: '',
+    logo: '/networks/avalanche.svg',
     quotingEnabled: true,
     explorerUrl: 'https://snowtrace.io',
   },
