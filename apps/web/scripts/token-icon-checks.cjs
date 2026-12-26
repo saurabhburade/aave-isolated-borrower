@@ -19,7 +19,9 @@ const usdt = asset('USDT', '0xdac17f958d2ee523a2206206994597c13d831ec7');
 const remoteIcon = 'https://images.aave.com/test-token-icon.png';
 const remote = asset('TEST', '0x0000000000000000000000000000000000000001', remoteIcon);
 const cbbtc = asset('cbBTC', '0x0000000000000000000000000000000000000002');
-const assets = [weth, usdt, remote, cbbtc];
+const btcbIcon = 'https://images.aave.com/test-btcb-icon.png';
+const btcb = asset('BTC.b', '0x0000000000000000000000000000000000000003', btcbIcon);
+const assets = [weth, usdt, remote, cbbtc, btcb];
 const market = {
   id: 'catalog-v3',
   chainId: 1,
@@ -173,6 +175,12 @@ let page;
   await review.locator('[data-slot=dialog-close]').click();
   await page.getByRole('button', { name: 'Select debt asset', exact: true }).click();
   const picker = page.getByRole('dialog', { name: 'Select debt asset', exact: true });
+  const btcbImage = picker.getByRole('option').filter({ hasText: 'BTC.b' }).locator('img');
+  assert.equal(
+    new URL(await btcbImage.getAttribute('src'), base).searchParams.get('url'),
+    btcbIcon,
+    'BTC.b uses its catalog artwork without requesting the missing symbol icon',
+  );
   const cbbtcOption = picker.getByRole('option').filter({ hasText: 'cbBTC' });
   const cbbtcIcon = cbbtcOption.locator('img');
   const cbbtcSource = new URL(await cbbtcIcon.getAttribute('src'), base);

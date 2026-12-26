@@ -1,4 +1,4 @@
-.page {
+.not-found-page {
   display: grid;
   min-height: 100svh;
   place-items: center;
@@ -8,19 +8,19 @@
   color-scheme: dark;
 }
 
-.content {
+.not-found-content {
   width: 100%;
   max-width: 724px;
 }
 
-.icon {
+.not-found-icon {
   display: block;
   width: 64px;
   height: 64px;
   margin-bottom: 56px;
 }
 
-.title {
+.not-found-title {
   margin: 0;
   font-size: 48px;
   font-weight: 500;
@@ -29,21 +29,21 @@
   text-wrap: balance;
 }
 
-.description {
+.not-found-description {
   margin: 32px 0 0;
   font-size: 28px;
   line-height: 1.5;
   text-wrap: pretty;
 }
 
-.actions {
+.not-found-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
   margin-top: 40px;
 }
 
-.actions button {
+.not-found-actions button {
   display: inline-flex;
   min-height: 64px;
   align-items: center;
@@ -60,52 +60,52 @@
     border-color 150ms ease;
 }
 
-.actions button:focus-visible {
+.not-found-actions button:focus-visible {
   outline: 2px solid #ededed;
   outline-offset: 4px;
 }
 
-.reload {
+.not-found-reload {
   background: #ededed;
   color: #0a0a0a;
 }
 
-.reload:hover {
+.not-found-reload:hover {
   background: #d5d5d5;
 }
 
-.actions .back {
+.not-found-actions .not-found-back {
   border-color: #2d2d2d;
   background: transparent;
   color: #ededed;
 }
 
-.actions .back:hover {
+.not-found-actions .not-found-back:hover {
   border-color: #555;
   background: #191919;
 }
 
 @media (max-width: 767px) {
-  .content {
+  .not-found-content {
     max-width: 480px;
   }
-  .icon {
+  .not-found-icon {
     width: 48px;
     height: 48px;
     margin-bottom: 32px;
   }
-  .title {
+  .not-found-title {
     font-size: 32px;
   }
-  .description {
+  .not-found-description {
     margin-top: 20px;
     font-size: 18px;
   }
-  .actions {
+  .not-found-actions {
     gap: 12px;
     margin-top: 28px;
   }
-  .actions button {
+  .not-found-actions button {
     min-height: 48px;
     border-radius: 8px;
     padding: 8px 18px;
@@ -114,7 +114,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .actions button {
+  .not-found-actions button {
     transition: none;
   }
 }

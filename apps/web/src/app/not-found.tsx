@@ -2,7 +2,6 @@
 
 import { TriangleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
-import styles from './not-found.module.css';
 
 export default function NotFound() {
   const router = useRouter();
@@ -16,18 +15,22 @@ export default function NotFound() {
   }
 
   return (
-    <main className={styles.page} aria-labelledby="not-found-title">
-      <div className={styles.content}>
-        <TriangleAlert className={styles.icon} aria-hidden="true" strokeWidth={2} />
-        <h1 id="not-found-title" className={styles.title}>
+    <main className="not-found-page" aria-labelledby="not-found-title">
+      <div className="not-found-content">
+        <TriangleAlert className="not-found-icon" aria-hidden="true" strokeWidth={2} />
+        <h1 id="not-found-title" className="not-found-title">
           This page couldn’t load
         </h1>
-        <p className={styles.description}>Reload to try again, or go back.</p>
-        <div className={styles.actions}>
-          <button type="button" className={styles.reload} onClick={() => window.location.reload()}>
+        <p className="not-found-description">Reload to try again, or go back.</p>
+        <div className="not-found-actions">
+          <button
+            type="button"
+            className="not-found-reload"
+            onClick={() => window.location.reload()}
+          >
             Reload
           </button>
-          <button type="button" className={styles.back} onClick={goBack}>
+          <button type="button" className="not-found-back" onClick={goBack}>
             Back
           </button>
         </div>

@@ -23,12 +23,12 @@ function trustedIcon(icon?: string) {
 export function TokenMark({ token, icon }: { token: string; icon?: string }) {
   const [failedSources, setFailedSources] = useState<string[]>([]);
   const symbol = token.trim();
+  const symbolKey = symbol.toLowerCase();
   const aaveIcon =
-    symbol && symbol !== '?'
-      ? `https://app.aave.com/icons/tokens/${encodeURIComponent(symbol.toLowerCase())}.svg`
+    symbolKey && symbolKey !== '?' && symbolKey !== 'btc.b'
+      ? `https://app.aave.com/icons/tokens/${encodeURIComponent(symbolKey)}.svg`
       : undefined;
-  // Prefer Aave's symbol-based SVG, then the catalog artwork URL.
-  // Exhausted image sources fall back to the local Lucide icon.
+  // Aave has catalog artwork for BTC.b but no symbol-based SVG.
   const source = [aaveIcon, trustedIcon(icon)].find(
     (candidate) => candidate && !failedSources.includes(candidate),
   );
