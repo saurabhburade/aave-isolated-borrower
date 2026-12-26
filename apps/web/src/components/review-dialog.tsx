@@ -19,6 +19,8 @@ export function ReviewDialog({
   estimatedRisk,
   canExecute,
   onExecute,
+  networkMismatch,
+  onNetworkSwitched,
   executePhase,
   executeError,
   txHash,
@@ -34,6 +36,8 @@ export function ReviewDialog({
   estimatedRisk?: RiskMetrics;
   canExecute: boolean;
   onExecute: () => void;
+  networkMismatch: boolean;
+  onNetworkSwitched: () => void;
   executePhase: string;
   executeError: string | null;
   txHash: string | null;
@@ -80,6 +84,9 @@ export function ReviewDialog({
       description="Review the assets, market and risk before confirming this position."
       busy={busy}
       done={done}
+      chainId={request.chainId}
+      networkMismatch={networkMismatch}
+      onNetworkSwitched={onNetworkSwitched}
       actionDisabled={!canExecute}
       onConfirm={onExecute}
       successAction={

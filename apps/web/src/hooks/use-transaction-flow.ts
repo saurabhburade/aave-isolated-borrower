@@ -3,7 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
 import { BaseError } from 'viem';
-import { useAccount, useChainId, usePublicClient, useWalletClient } from 'wagmi';
+import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
 import type { ReviewPlan } from '@/lib/domain';
 import { waitForPositionConfirmation } from '@/lib/position-confirmation';
 import { walletBalancePrefix } from '@/lib/wallet-balances';
@@ -43,6 +43,11 @@ type Phase =
   | 'error';
 
 class TransactionRevertedError extends Error {}
+class WalletNetworkChangedError extends Error {
+  constructor() {
+    super('The wallet network changed. Switch networks to continue.');
+  }
+}
 
 export type ApprovalTransaction = {
   id: string;
@@ -56,10 +61,10 @@ export function useTransactionFlow() {
   const queryClient = useQueryClient();
   const publicClient = usePublicClient();
   const { data: walletClient } = useWalletClient();
-  const { address } = useAccount();
-  const chainId = useChainId();
+  const { address, chainId } = useAccount();
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | null>(null);
+  const [networkMismatch, setNetworkMismatch] = useState(false);
   const [hash, setHash] = useState<`0x${string}` | null>(null);
   const [approvalTransactions, setApprovalTransactions] = useState<ApprovalTransaction[]>([]);
   const generation = useRef(0);
@@ -85,6 +90,7 @@ export function useTransactionFlow() {
         if (current !== generation.current) throw cancelled;
       };
       setError(null);
+      setNetworkMismatch(false);
       setHash(null);
       setApprovalTransactions([]);
       try {
@@ -105,8 +111,7 @@ export function useTransactionFlow() {
           );
         if (address.toLowerCase() !== plan.owner.toLowerCase())
           throw new Error('The connected wallet changed. Re-open review before signing.');
-        if (chainId !== plan.market.chainId)
-          throw new Error('The wallet network changed. Switch back and refresh the review.');
+        if (chainId !== plan.market.chainId) throw new WalletNetworkChangedError();
         if (Number(plan.deadline) * 1000 <= Date.now())
           throw new Error('These terms expired. Refresh the review before signing.');
         const assertLive = async () => {
@@ -117,8 +122,7 @@ export function useTransactionFlow() {
           assertCurrent();
           if (!liveAddress || liveAddress.toLowerCase() !== plan.owner.toLowerCase())
             throw new Error('The connected wallet changed. Re-open review before signing.');
-          if (liveChain !== plan.market.chainId)
-            throw new Error('The wallet network changed. Switch back and refresh the review.');
+          if (liveChain !== plan.market.chainId) throw new WalletNetworkChangedError();
           return liveAddress;
         };
         let approvalIndex = 0;
@@ -127,6 +131,7 @@ export function useTransactionFlow() {
           amount: bigint,
           reset = false,
         ) => {
+          await assertLive();
           const id = `approval-${approvalIndex++}`;
           const update = (changes: Partial<ApprovalTransaction>) => {
             if (current === generation.current)
@@ -256,6 +261,7 @@ export function useTransactionFlow() {
               : 'Wallet execution failed.';
         if (current === generation.current) {
           setError(message.slice(0, 300));
+          setNetworkMismatch(cause instanceof WalletNetworkChangedError);
           setPhase(cause instanceof TransactionRevertedError ? 'reverted' : 'error');
         }
         throw cause;
@@ -272,8 +278,9 @@ export function useTransactionFlow() {
     stateTracking.current = null;
     setPhase('idle');
     setError(null);
+    setNetworkMismatch(false);
     setHash(null);
     setApprovalTransactions([]);
   }, []);
-  return { phase, error, hash, approvalTransactions, execute, reset };
+  return { phase, error, networkMismatch, hash, approvalTransactions, execute, reset };
 }

@@ -402,6 +402,9 @@ export function PositionManagementDialog({
       }
       busy={busy}
       done={done}
+      chainId={position?.chainId}
+      networkMismatch={execution.networkMismatch}
+      onNetworkSwitched={resetExecution}
       actionDisabled={!canPreview}
       onConfirm={() => {
         void confirm();

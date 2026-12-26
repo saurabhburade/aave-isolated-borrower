@@ -66,10 +66,20 @@ let browser;
   await page.addInitScript(
     ({ owner }) => {
       window.reviewTestSends = 0;
+      window.reviewTestSwitches = 0;
+      let walletChain = '0x1';
+      const listeners = new Set();
+      window.setReviewWalletChainWithoutEvent = (chain) => {
+        walletChain = chain;
+      };
       window.ethereum = {
         isMetaMask: true,
-        on() {},
-        removeListener() {},
+        on(event, listener) {
+          if (event === 'chainChanged') listeners.add(listener);
+        },
+        removeListener(event, listener) {
+          if (event === 'chainChanged') listeners.delete(listener);
+        },
         request: async ({ method, params = [] }) => {
           if (method === 'eth_requestAccounts') {
             sessionStorage.setItem('review-connected', '1');
@@ -77,7 +87,16 @@ let browser;
           }
           if (method === 'eth_accounts')
             return sessionStorage.getItem('review-connected') ? [owner] : [];
-          if (method === 'eth_chainId') return '0x7a69';
+          if (method === 'eth_chainId') return walletChain;
+          if (method === 'wallet_switchEthereumChain') {
+            window.reviewTestSwitches++;
+            if (window.reviewTestSwitches === 1)
+              throw Object.assign(new Error('User rejected the network switch.'), { code: 4001 });
+            if (params[0].chainId !== '0x7a69') throw new Error('Unexpected target chain');
+            walletChain = params[0].chainId;
+            for (const listener of listeners) listener(walletChain);
+            return null;
+          }
           if (method === 'wallet_requestPermissions' || method === 'wallet_getPermissions')
             return [{ parentCapability: 'eth_accounts' }];
           if (method === 'wallet_getCapabilities') return {};
@@ -226,8 +245,32 @@ let browser;
   await page.getByRole('textbox', { name: 'Debt amount', exact: true }).fill('4');
   const open = page.getByRole('button', { name: 'Review position', exact: true });
   const review = page.getByRole('dialog', { name: 'Review position' });
+  const switchNetwork = review.getByRole('button', { name: 'Switch to Anvil', exact: true });
+  const confirm = review.getByRole('button', { name: 'Confirm', exact: true });
   await open.click();
-  await review.getByRole('button', { name: 'Confirm', exact: true }).click();
+  await switchNetwork.waitFor();
+  assert.equal(await confirm.count(), 0, 'network switch replaces Confirm');
+  await switchNetwork.click();
+  await review
+    .getByRole('alert')
+    .filter({ hasText: /couldn’t switch/i })
+    .waitFor();
+  assert.equal(await confirm.count(), 0, 'rejecting the switch keeps Confirm unavailable');
+  await switchNetwork.click();
+  await confirm.waitFor();
+  assert.equal(await page.evaluate(() => window.reviewTestSends), 0, 'switching never signs');
+
+  // Some providers change chains before emitting a connection event.
+  await page.evaluate(() => window.setReviewWalletChainWithoutEvent('0x1'));
+  await confirm.click();
+  await switchNetwork.waitFor();
+  assert.equal(
+    await page.evaluate(() => window.reviewTestSends),
+    0,
+    'live mismatch blocks signing',
+  );
+  await switchNetwork.click();
+  await confirm.click();
   await review.locator('button[aria-busy=true]').waitFor();
   assert.equal(
     await review.getByRole('button', { name: 'Cancel', exact: true }).isEnabled(),

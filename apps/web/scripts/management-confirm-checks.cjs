@@ -60,17 +60,29 @@ let receiptStatus = '0x0';
   const context = await browser.newContext({ reducedMotion: 'reduce' });
   await context.addInitScript(
     ({ owner }) => {
+      let walletChain = '0x1';
+      const listeners = new Set();
       window.ethereum = {
         isMetaMask: true,
-        on() {},
-        removeListener() {},
+        on(event, listener) {
+          if (event === 'chainChanged') listeners.add(listener);
+        },
+        removeListener(event, listener) {
+          if (event === 'chainChanged') listeners.delete(listener);
+        },
         async request({ method, params }) {
           if (method === 'eth_requestAccounts') {
             sessionStorage.setItem('connected', '1');
             return [owner];
           }
           if (method === 'eth_accounts') return sessionStorage.getItem('connected') ? [owner] : [];
-          if (method === 'eth_chainId') return '0x7a69';
+          if (method === 'eth_chainId') return walletChain;
+          if (method === 'wallet_switchEthereumChain') {
+            if (params[0].chainId !== '0x7a69') throw new Error('Unexpected target chain');
+            walletChain = params[0].chainId;
+            for (const listener of listeners) listener(walletChain);
+            return null;
+          }
           if (method === 'wallet_requestPermissions' || method === 'wallet_getPermissions')
             return [{ parentCapability: 'eth_accounts' }];
           if (method === 'wallet_getCapabilities') return {};
@@ -191,6 +203,15 @@ let receiptStatus = '0x0';
     .filter({ hasText: 'WETH' })
     .click();
   await manage.getByRole('button', { name: 'Max', exact: true }).click();
+  const switchNetwork = manage.getByRole('button', { name: 'Switch to Anvil', exact: true });
+  const confirm = manage.getByRole('button', { name: 'Confirm', exact: true });
+  await switchNetwork.waitFor();
+  assert.equal(await confirm.count(), 0, 'management also replaces Confirm');
+  await manage.getByLabel('Management amount', { exact: true }).press('Enter');
+  assert.equal(await page.evaluate(() => window.signRequests?.length ?? 0), 0);
+  await switchNetwork.click();
+  await confirm.waitFor();
+  assert.equal(await page.evaluate(() => window.signRequests?.length ?? 0), 0);
   const before = portfolioRequests;
   await manage.getByRole('button', { name: 'Confirm', exact: true }).click();
   await page.waitForFunction(() => window.signRequests?.length === 1, null, { timeout: 3000 });

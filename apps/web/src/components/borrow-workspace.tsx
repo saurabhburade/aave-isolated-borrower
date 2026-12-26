@@ -560,6 +560,11 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
           Boolean(selectedMarket?.executionMarketId && address && salt && deploymentReady)
         }
         onExecute={execute}
+        networkMismatch={execution.networkMismatch}
+        onNetworkSwitched={() => {
+          setPlan(null);
+          resetExecution();
+        }}
         executePhase={execution.phase}
         executeError={execution.error}
         txHash={execution.hash}

@@ -6,7 +6,7 @@ import { useAccountModal, useConnectModal } from '@rainbow-me/rainbowkit';
 import { Menu, Moon, Sun } from 'lucide-react';
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { useAccount, useChainId, useSwitchChain } from 'wagmi';
+import { useAccount, useSwitchChain } from 'wagmi';
 import { AboutView } from '@/components/about-view';
 import { AppFooter } from '@/components/app-footer';
 import { BorrowWorkspace } from '@/components/borrow-workspace';
@@ -71,9 +71,8 @@ function ThemeButton() {
 function Header({ chainId, section }: { chainId: number; section: AppSection }) {
   const network = getNetwork(chainId)!;
   const wallet = useAccount();
-  const walletChain = useChainId();
   const { switchChain } = useSwitchChain();
-  const needsNetworkSwitch = wallet.isConnected && walletChain !== chainId;
+  const needsNetworkSwitch = wallet.isConnected && wallet.chainId !== chainId;
   const links = [
     { section: 'borrow', href: `/${chainId}`, label: 'Borrow' },
     { section: 'positions', href: `/${chainId}/positions`, label: 'Positions' },
