@@ -7,6 +7,7 @@ import type {
   BorrowRequest,
   CreationDeployment,
   Freshness,
+  ManagementAction,
   Market,
   MarketQuote,
   Position,
@@ -44,6 +45,29 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
       typeof body?.code === 'string' ? body.code : undefined,
     );
   return body as T;
+}
+
+export function preparePosition(
+  input: { request: BorrowRequest; marketId: string; owner: string; salt: string },
+  signal: AbortSignal,
+) {
+  return readJson<ReviewPlan>('/api/prepare', {
+    method: 'POST',
+    body: JSON.stringify(input),
+    signal,
+  });
+}
+
+export function prepareManagement(
+  position: Position,
+  action: ManagementAction,
+  signal: AbortSignal,
+) {
+  return readJson<ReviewPlan>('/api/manage', {
+    method: 'POST',
+    body: JSON.stringify({ positionId: position.id, owner: position.owner, actions: [action] }),
+    signal,
+  });
 }
 
 // Keep browsing responses across route unmounts without changing wallet query defaults.

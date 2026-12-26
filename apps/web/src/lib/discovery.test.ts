@@ -43,7 +43,7 @@ const market = (venue: Address = pool, version: 3 | 4 = 3): CatalogMarket => ({
 function fixture(markets: CatalogMarket[] = [market()], deployment = structuredClone(manifest)) {
   const reads: { address: string; functionName: string; blockNumber?: bigint }[] = [];
   const missing = new Set<string>();
-  let chainId = 31337;
+  let chainId = deployment.chainId;
   let blockHash = '0x01';
   let poolBinding = true;
   let factoryCode = code;
@@ -111,7 +111,7 @@ function fixture(markets: CatalogMarket[] = [market()], deployment = structuredC
   const load = createMarketDiscoveryLoader({
     loadManifest: async () => ({ manifest: deployment }),
     loadCatalog: async (chain) => {
-      assert.equal(chain, 1);
+      assert.equal(chain, deployment.chainId === 31337 ? 1 : deployment.chainId);
       return catalog;
     },
   });
@@ -171,6 +171,25 @@ test('selected-market discovery does not inventory other venues; summary avoids 
     f.reads.some((read) => read.address === secondPool && read.functionName === 'getReservesList'),
   );
   assert(!f.reads.some((read) => read.address === pool));
+});
+
+test('public discovery scopes factory, reserves and venues to the requested chain', async () => {
+  const chainId = 8453;
+  const { forkBlock: _forkBlock, ...deployment } = manifest;
+  const f = fixture([{ ...market(), chainId }, market(secondPool)], {
+    ...deployment,
+    chainId,
+    startBlock: 1,
+  });
+  const result = await f.load(f.client, { chainId });
+  assert.deepEqual(
+    result.markets.map((item) => item.id),
+    [marketId(chainId, 3, pool)],
+  );
+  assert.equal(result.markets[0].assets[0].id, `${marketId(chainId, 3, pool)}/${token}`);
+  assert.equal(result.assets[0].id, `${chainId}/${token}`);
+  f.setChain(1);
+  assert.match((await f.load(f.client, { chainId })).freshness.reason!, /expected 8453/);
 });
 
 test('excludes other chains, testnets and arbitrary venues before any RPC inventory', async () => {

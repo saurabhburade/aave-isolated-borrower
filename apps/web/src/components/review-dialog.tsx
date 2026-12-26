@@ -87,6 +87,7 @@ export function ReviewDialog({
       }
       status={
         <AaveTransactionStatus
+          chainId={request.chainId}
           phase={executePhase}
           error={executeError}
           hash={txHash}

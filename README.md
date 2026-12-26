@@ -10,7 +10,7 @@ Borrow across Aave V3 and V4 markets using separate, owner-controlled position a
 - Create separate accounts with their own collateral, debt, and risk limits.
 - Track positions, add or withdraw collateral, repay debt, and close accounts.
 
-The current execution environment is a local Ethereum fork.
+Choose Ethereum, Base, or Avalanche C-Chain in the network selector. The local Anvil fork is available for development. The shared deployment manifest lists the public factories and their deployment blocks. [Deployment manifests](contracts/config/README.md)
 
 ### Margin layouts
 

@@ -1,4 +1,4 @@
-# Generated from /Users/saurabh/Desktop/codex/aave-isolated-positions/contracts/config/local.json; do not edit by hand.
+# Generated from the local deployment manifest; do not edit by hand.
 name: aave-isolated-indexer
 description: Chain-qualified position history for owner-controlled Aave V3/V4 accounts.
 contracts:

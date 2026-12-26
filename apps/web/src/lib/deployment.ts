@@ -8,7 +8,9 @@ import {
   keccak256,
   type PublicClient,
 } from 'viem';
+import publicConfig from '../../../../contracts/config/public.json' with { type: 'json' };
 import type { Asset, CreationDeployment, Freshness, Market, ProtocolVersion } from './domain.ts';
+import { getNetwork } from './networks.ts';
 import { LOCAL_CHAIN_ID, LOCAL_RPC_URL, normalizeAddress } from './validation.ts';
 
 export interface MarketDefinition {
@@ -38,16 +40,15 @@ export interface ManifestMarket extends MarketDefinition {
   revision: string;
   venueCodeHash: Hex;
 }
-export interface DeploymentManifest {
+export type DeploymentManifest = {
   chainId: number;
   rpcUrl: string;
-  forkBlock: string;
   factory: Address;
   factoryCodeHash: Hex;
   factoryImplementationAddress?: Address;
   factoryImplementationCodeHash?: Hex;
   markets: ManifestMarket[];
-}
+} & ({ forkBlock: string; startBlock?: never } | { startBlock: number; forkBlock?: never });
 export interface DeploymentState {
   manifest: DeploymentManifest | null;
   reason?: string;
@@ -59,7 +60,19 @@ const manifestCandidates = () =>
     path.resolve(process.cwd(), '../../contracts/config/local.json'),
   ].filter((value): value is string => Boolean(value));
 
-export async function loadDeploymentManifest(): Promise<DeploymentState> {
+export async function loadDeploymentManifest(chainId = LOCAL_CHAIN_ID): Promise<DeploymentState> {
+  if (chainId !== LOCAL_CHAIN_ID) {
+    const deployment = publicConfig.deployments.find((candidate) => candidate.chainId === chainId);
+    if (!deployment) return { manifest: null, reason: 'No deployment for this network.' };
+    return {
+      manifest: {
+        ...deployment,
+        factory: normalizeAddress(deployment.factory, 'factory'),
+        factoryCodeHash: publicConfig.factoryCodeHash as Hex,
+        markets: [],
+      },
+    };
+  }
   for (const file of manifestCandidates()) {
     try {
       const parsed = JSON.parse(await readFile(file, 'utf8')) as DeploymentManifest;
@@ -86,6 +99,20 @@ export function createLocalClient(url = process.env.ANVIL_RPC_URL ?? LOCAL_RPC_U
   if (!/^https?:\/\/(127\.0\.0\.1|localhost):8557$/.test(url))
     throw new Error('Only the local RPC on port 8557 is permitted.');
   return createPublicClient({ transport: http(url, { timeout: 120_000, retryCount: 0 }) });
+}
+
+export function createChainClient(chainId: number): PublicClient {
+  if (chainId === LOCAL_CHAIN_ID) return createLocalClient();
+  const deployment = publicConfig.deployments.find((candidate) => candidate.chainId === chainId);
+  if (!deployment) throw new Error('Unsupported network.');
+  const urls: Record<number, string | undefined> = {
+    1: process.env.ETHEREUM_RPC_URL,
+    8453: process.env.BASE_RPC_URL,
+    43114: process.env.AVALANCHE_RPC_URL,
+  };
+  return createPublicClient({
+    transport: http(urls[chainId] || deployment.rpcUrl, { timeout: 15_000, retryCount: 0 }),
+  });
 }
 
 async function bytecodeMatches(
@@ -132,14 +159,15 @@ export function marketId(chainId: number, version: ProtocolVersion, venue: Addre
 export function manifestAsset(
   market: MarketDefinition,
   asset: NonNullable<MarketDefinition['assets']>[number],
+  chainId = LOCAL_CHAIN_ID,
 ): Asset {
-  const tokenId = `${LOCAL_CHAIN_ID}/${asset.address.toLowerCase()}`;
+  const tokenId = `${chainId}/${asset.address.toLowerCase()}`;
   const reserve =
     market.version === 4 && asset.reserveId !== undefined ? `${asset.reserveId}/` : '';
   return {
     id:
       asset.id ??
-      `${marketId(LOCAL_CHAIN_ID, market.version, market.venue)}/${reserve}${asset.address.toLowerCase()}`,
+      `${marketId(chainId, market.version, market.venue)}/${reserve}${asset.address.toLowerCase()}`,
     address: asset.address,
     symbol: asset.symbol,
     name: asset.name ?? asset.symbol,
@@ -153,16 +181,16 @@ export function unavailableFreshness(reason: string): Freshness {
   return { status: 'unavailable', observedAt: null, blockNumber: null, reason };
 }
 
-export function unavailableMarket(raw: MarketDefinition, reason: string): Market {
+export function unavailableMarket(raw: MarketDefinition, reason: string, chainId: number): Market {
   return {
     preferredDebtReserveIds: raw.preferredDebtReserveIds,
-    id: marketId(LOCAL_CHAIN_ID, raw.version, raw.venue),
-    chainId: LOCAL_CHAIN_ID,
+    id: marketId(chainId, raw.version, raw.venue),
+    chainId,
     version: raw.version,
     venue: raw.venue,
     name: raw.name,
-    network: raw.network ?? 'Anvil fork',
-    assets: (raw.assets ?? []).map((asset) => manifestAsset(raw, asset)),
+    network: raw.network ?? getNetwork(chainId)?.name ?? String(chainId),
+    assets: (raw.assets ?? []).map((asset) => manifestAsset(raw, asset, chainId)),
     status: 'unavailable',
     reason,
     verifiedBlock: raw.verifiedBlock,

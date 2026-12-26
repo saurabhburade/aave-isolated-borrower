@@ -9,7 +9,12 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { FieldGroup } from '@/components/ui/field';
 import { MotionButton as Button } from '@/components/ui/motion-button';
 import { useCreationIntent } from '@/hooks/use-creation-intent';
-import { useIndexedMarketRates, useMarketCatalog, useMarkets } from '@/hooks/use-protocol-data';
+import {
+  preparePosition,
+  useIndexedMarketRates,
+  useMarketCatalog,
+  useMarkets,
+} from '@/hooks/use-protocol-data';
 import { useTransactionFlow } from '@/hooks/use-transaction-flow';
 import { useWalletBalances } from '@/hooks/use-wallet-balances';
 import { buildSelectedMarketPlan } from '@/lib/creation-plan';
@@ -28,6 +33,7 @@ import {
 import { getNetwork } from '@/lib/networks';
 import { DEFAULT_MIN_HEALTH_FACTOR } from '@/lib/transaction-batch';
 import { cn, formatUsd } from '@/lib/utils';
+import { LOCAL_CHAIN_ID } from '@/lib/validation';
 import { exceedsBalance } from '@/lib/wallet-balances';
 import { AmountField } from './amount-field';
 import { AmountPanelSkeleton } from './amount-panel';
@@ -141,6 +147,8 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
           (market) => comparisonBorrowApy(market, debtAsset, indexedRates.rates) !== null,
         )?.id ?? null);
   const selectedMarket = shownMarkets.find((market) => market.id === selectedMarketId);
+  const deploymentReady =
+    chainId === LOCAL_CHAIN_ID ? Boolean(creationDeployment) : freshness.status === 'fresh';
   const executionRequest = bindBorrowRequest(
     quoteRequest,
     selectedMarket,
@@ -222,26 +230,35 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
     if (healthFactorTooLow) return;
     void execution
       .execute(
-        async () => {
+        async (signal) => {
           if (
             !request ||
             !selectedMarket?.executionMarketId ||
             !address ||
             !salt ||
-            !creationDeployment ||
+            !deploymentReady ||
             estimatedApr === null
           )
             throw new Error('Market data is unavailable. Refresh markets before signing.');
-          const nextPlan = buildSelectedMarketPlan({
-            deployment: creationDeployment,
-            market: selectedMarket,
-            request,
-            owner: address,
-            salt,
-            borrowApr: estimatedApr,
-            borrowRateRay: comparisonBorrowRateRay(selectedMarket, debtAsset, indexedRates.rates),
-            freshness,
-          });
+          const nextPlan = creationDeployment
+            ? buildSelectedMarketPlan({
+                deployment: creationDeployment,
+                market: selectedMarket,
+                request,
+                owner: address,
+                salt,
+                borrowApr: estimatedApr,
+                borrowRateRay: comparisonBorrowRateRay(
+                  selectedMarket,
+                  debtAsset,
+                  indexedRates.rates,
+                ),
+                freshness,
+              })
+            : await preparePosition(
+                { request, marketId: selectedMarket.executionMarketId, owner: address, salt },
+                signal,
+              );
           setPlan(nextPlan);
           return nextPlan;
         },
@@ -540,7 +557,7 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
           validRequest &&
           !exceedsWalletBalance &&
           !healthFactorTooLow &&
-          Boolean(selectedMarket?.executionMarketId && address && salt && creationDeployment)
+          Boolean(selectedMarket?.executionMarketId && address && salt && deploymentReady)
         }
         onExecute={execute}
         executePhase={execution.phase}

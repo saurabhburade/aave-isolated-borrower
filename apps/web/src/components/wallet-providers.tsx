@@ -5,11 +5,13 @@ import { injectedWallet } from '@rainbow-me/rainbowkit/wallets';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode, useState } from 'react';
 import { defineChain, http } from 'viem';
+import { avalanche, base, mainnet } from 'viem/chains';
 import { createConfig, createConnector, WagmiProvider } from 'wagmi';
 import { MotionProvider } from '@/components/ui/motion-provider';
 import { WalletBalancesProvider } from '@/hooks/use-wallet-balances';
 import { anvilConnector } from '@/lib/anvil-connector';
 import { MULTICALL3_ADDRESS } from '@/lib/wallet-balances';
+import publicConfig from '../../../../contracts/config/public.json';
 
 const localFork = defineChain({
   id: 31337,
@@ -40,10 +42,17 @@ const connectors = connectorsForWallets(
   ],
   { appName: 'Aave positions', projectId: '' },
 );
+const publicTransport = (chainId: number) =>
+  http(publicConfig.deployments.find((candidate) => candidate.chainId === chainId)?.rpcUrl);
 const config = createConfig({
-  chains: [localFork],
+  chains: [localFork, mainnet, base, avalanche],
   connectors,
-  transports: { [localFork.id]: http('http://127.0.0.1:8557') },
+  transports: {
+    [localFork.id]: http('http://127.0.0.1:8557'),
+    [mainnet.id]: publicTransport(mainnet.id),
+    [base.id]: publicTransport(base.id),
+    [avalanche.id]: publicTransport(avalanche.id),
+  },
   ssr: true,
 });
 

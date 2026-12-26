@@ -1,6 +1,6 @@
 # Local development
 
-The supported execution environment is an Ethereum fork on Anvil chain 31337, port 8557. The web app uses port 3210 and the `@aave-isolated` package namespace. No public application factory is configured. Markets are discovered dynamically from the official Ethereum Aave catalog and validated against this fork. `local.json` supplies the factory plus optional market bytecode pins and reserve preferences, rather than an exhaustive market allowlist. New compatible catalog markets need no registration or redeployment; markets deployed after the pinned fork block remain unavailable until the fork includes them.
+Local testing uses an Ethereum fork on Anvil chain 31337, port 8557. The web app uses port 3210 and the `@aave-isolated` package namespace. The app discovers markets from the official Ethereum Aave catalog and verifies them against the fork. `local.json` supplies the factory, optional market bytecode pins, and reserve preferences. New compatible catalog markets need no registration or redeployment. A market deployed after the pinned fork block is unavailable until the fork includes it. Public factories are configured separately. [Deployment manifests](../contracts/config/README.md)
 
 Run `pnpm install`, then `pnpm fork` in a persistent terminal. In a second terminal run `pnpm local:deploy`, `pnpm local:fund`, `pnpm indexer:sync`, and `pnpm dev`. Connect an injected development wallet to the local chain. All setup broadcasts and funding scripts check the local RPC and chain before acting.
 

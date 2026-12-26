@@ -66,11 +66,11 @@ const detail = (version: 3 | 4 = 3): MarketDiscovery => {
   };
 };
 
-test('request validation rejects cross-chain and duplicate reserves', () => {
+test('request validation rejects unsupported chains and duplicate reserves', () => {
   assert.throws(
     () =>
-      validateBorrowRequest({ chainId: 1, collaterals: [], debt: { assetId: 'x', amount: '1' } }),
-    /local chain/,
+      validateBorrowRequest({ chainId: 42, collaterals: [], debt: { assetId: 'x', amount: '1' } }),
+    /Unsupported network/,
   );
   assert.throws(
     () =>

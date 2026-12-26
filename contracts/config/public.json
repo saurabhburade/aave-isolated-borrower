@@ -1,0 +1,23 @@
+{
+  "factoryCodeHash": "0x1996b7bbddda5e9846cebd2409e020dd9a98ae42fb2492215827d6ad58028bf5",
+  "deployments": [
+    {
+      "chainId": 1,
+      "factory": "0x818950783f5e8135eab848a695518763c24e9625",
+      "startBlock": 26714075,
+      "rpcUrl": "https://ethereum-rpc.publicnode.com"
+    },
+    {
+      "chainId": 8453,
+      "factory": "0x7aff62e5f29c845c4e6c181181385d687b1a4d6c",
+      "startBlock": 75459087,
+      "rpcUrl": "https://base-rpc.publicnode.com"
+    },
+    {
+      "chainId": 43114,
+      "factory": "0x818950783f5e8135eab848a695518763c24e9625",
+      "startBlock": 104133708,
+      "rpcUrl": "https://avalanche-c-chain-rpc.publicnode.com"
+    }
+  ]
+}

@@ -1,5 +1,5 @@
-import { encodePacked, formatUnits, keccak256 } from 'viem';
-import { createLocalClient, loadCreationDeployment, loadDeploymentManifest } from './deployment.ts';
+import { BaseError, encodePacked, formatUnits, keccak256 } from 'viem';
+import { createChainClient, loadCreationDeployment, loadDeploymentManifest } from './deployment.ts';
 import { compatibleReserve, discoverMarkets } from './discovery.ts';
 import type { ApiError, Approval, ManagementAction } from './domain.ts';
 import {
@@ -8,6 +8,7 @@ import {
   encodeExecute,
   quoteDiscovery,
 } from './execution.ts';
+import { getNetwork } from './networks.ts';
 import { loadPortfolio, loadPosition } from './portfolio.ts';
 import { enrichTokenMetadata } from './server-token-metadata.ts';
 import { repayFunding } from './transaction-batch.ts';
@@ -24,7 +25,12 @@ export function json<T>(body: T, status = 200): Response {
 }
 export function errorResponse(error: unknown, status = 400): Response {
   const body: ApiError = {
-    error: error instanceof Error ? error.message : 'Request failed.',
+    error:
+      error instanceof BaseError
+        ? error.shortMessage
+        : error instanceof Error
+          ? error.message
+          : 'Request failed.',
     code:
       error instanceof Error && 'code' in error && error.code === 'position_exists'
         ? 'position_exists'
@@ -42,13 +48,13 @@ export async function readJson(request: Request): Promise<unknown> {
   }
 }
 
-export async function getMarkets(summary = false) {
+export async function getMarkets(summary = false, chainId = LOCAL_CHAIN_ID) {
   const [discovery, deployment] = await Promise.all([
-    discoverMarkets(undefined, { summary }),
-    loadDeploymentManifest(),
+    discoverMarkets(undefined, { chainId, summary }),
+    chainId === LOCAL_CHAIN_ID ? loadDeploymentManifest() : null,
   ]);
-  const creationDeployment = await loadCreationDeployment(deployment.manifest);
-  const assets = await enrichTokenMetadata(discovery.assets);
+  const creationDeployment = await loadCreationDeployment(deployment?.manifest ?? null);
+  const assets = await enrichTokenMetadata(discovery.assets, chainId);
   const metadata = new Map(assets.map((asset) => [asset.address.toLowerCase(), asset]));
   const markets = discovery.markets.map((market) => ({
     ...market,
@@ -71,13 +77,14 @@ export async function postQuotes(body: unknown) {
   const salt = hasSalt ? assertSalt(input.salt) : undefined;
   if (input.marketId !== undefined && typeof input.marketId !== 'string')
     throw new Error('marketId must be a string.');
-  const [deployment, discovery, client] = await Promise.all([
-    loadDeploymentManifest(),
-    discoverMarkets(undefined, {
+  const client = createChainClient(request.chainId);
+  const [deployment, discovery] = await Promise.all([
+    loadDeploymentManifest(request.chainId),
+    discoverMarkets(client, {
+      chainId: request.chainId,
       marketIds: typeof input.marketId === 'string' ? [input.marketId] : undefined,
       assetIds: [...request.collaterals.map((row) => row.assetId), request.debt.assetId],
     }),
-    Promise.resolve(createLocalClient()),
   ]);
   if (!deployment.manifest) return { quotes: [], freshness: discovery.freshness };
   const quotes = await quoteDiscovery(
@@ -114,15 +121,16 @@ export async function postPrepare(body: unknown) {
   if (typeof marketId !== 'string') throw new Error('marketId is required.');
   const owner = localAddress(input.owner, 'owner');
   const salt = assertSalt(input.salt);
-  const [deployment, discovery, client] = await Promise.all([
-    loadDeploymentManifest(),
-    discoverMarkets(undefined, {
+  const client = createChainClient(request.chainId);
+  const [deployment, discovery] = await Promise.all([
+    loadDeploymentManifest(request.chainId),
+    discoverMarkets(client, {
+      chainId: request.chainId,
       marketIds: [marketId],
       assetIds: [...request.collaterals.map((row) => row.assetId), request.debt.assetId],
     }),
-    Promise.resolve(createLocalClient()),
   ]);
-  if (!deployment.manifest) throw new Error('No verified local deployment is available.');
+  if (!deployment.manifest) throw new Error('No verified deployment is available on this network.');
   const detail = discovery.details.get(marketId);
   if (!detail) throw new Error('Selected market is unavailable.');
   const quotes = await quoteDiscovery(client, deployment.manifest.factory, undefined, request, {
@@ -145,7 +153,7 @@ export async function postPrepare(body: unknown) {
 export async function getPositions(ownerValue: string | null, chainIdValue: string | null) {
   if (!ownerValue) throw new Error('owner is required.');
   const chainId = Number(chainIdValue ?? LOCAL_CHAIN_ID);
-  if (!Number.isInteger(chainId)) throw new Error('chainId must be an integer.');
+  if (!getNetwork(chainId)) throw new Error('Unsupported network.');
   return loadPortfolio(ownerValue, chainId);
 }
 
@@ -156,7 +164,7 @@ export async function getPosition(
 ) {
   if (!ownerValue) throw new Error('owner is required.');
   const chainId = Number(chainIdValue ?? LOCAL_CHAIN_ID);
-  if (!Number.isInteger(chainId)) throw new Error('chainId must be an integer.');
+  if (!getNetwork(chainId)) throw new Error('Unsupported network.');
   return loadPosition(accountValue, ownerValue, chainId);
 }
 
@@ -168,13 +176,18 @@ export async function postManage(body: unknown) {
   const owner = localAddress(input.owner, 'owner');
   const actions = validateManagementActions(input.actions) as ManagementAction[];
   const identity = positionId.split('/');
-  if (identity.length !== 2 || identity[0] !== String(LOCAL_CHAIN_ID))
-    throw new Error('Position identity must match the local chain.');
+  const chainId = Number(identity[0]);
+  if (identity.length !== 2 || !getNetwork(chainId) || identity[0] !== String(chainId))
+    throw new Error('Position identity must include a supported chain ID.');
   const account = identity[1];
   if (!account) throw new Error('positionId is invalid.');
-  const selected = await loadPosition(account, owner);
+  const client = createChainClient(chainId);
+  const selected = await loadPosition(account, owner, chainId, client);
   if (!selected.position) throw new Error('Position is unknown or not owned by this owner.');
-  const discovery = await discoverMarkets(undefined, {
+  if (selected.position.freshness.status !== 'fresh')
+    throw new Error('Position data is unavailable. Refresh before signing.');
+  const discovery = await discoverMarkets(client, {
+    chainId,
     marketIds: [selected.position.market.id],
     assetIds: [
       ...selected.position.collaterals.map((balance) => balance.asset.id),
@@ -183,8 +196,7 @@ export async function postManage(body: unknown) {
     ],
   });
   const detail = discovery.details.get(selected.position.market.id);
-  const deployment = await loadDeploymentManifest();
-  if (!detail || !deployment.manifest) throw new Error('Position market is unavailable.');
+  if (!detail) throw new Error('Position market is unavailable.');
   const expanded: ManagementAction[] = [];
   for (const action of actions) {
     if (action.kind === 'close') {

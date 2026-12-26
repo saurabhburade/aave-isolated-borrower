@@ -31,13 +31,7 @@ import {
   type NativeAction,
   type NativeLimits,
 } from './transaction-batch.ts';
-import {
-  assertSalt,
-  decimalAmount,
-  LOCAL_CHAIN_ID,
-  localAddress,
-  MAX_UINT256,
-} from './validation.ts';
+import { assertSalt, decimalAmount, localAddress, MAX_UINT256 } from './validation.ts';
 
 export type { NativeAction, NativeLimits } from './transaction-batch.ts';
 export {
@@ -79,7 +73,7 @@ export function buildCreateBatch(
 ) {
   if (detail.market.status !== 'available')
     throw new Error(detail.market.reason ?? 'Market unavailable.');
-  if (request.chainId !== LOCAL_CHAIN_ID) throw new Error('Wrong chain.');
+  if (request.chainId !== detail.market.chainId) throw new Error('Wrong chain.');
   const seen = new Set<string>();
   const collaterals = request.collaterals.map((input) => {
     const reserve = compatibleReserve(detail, input.assetId, 'collateral');
@@ -388,7 +382,7 @@ async function fundingReason(
       (reserve) => reserve.asset.address.toLowerCase() === item.token.toLowerCase(),
     )?.asset;
     if (!asset) return 'Insufficient collateral token balance in the connected wallet.';
-    return `Insufficient ${asset.symbol} balance: need ${formatUnits(item.amount, asset.decimals)}, have ${formatUnits(balances[index], asset.decimals)}. Fund your wallet on chain ${LOCAL_CHAIN_ID} before execution.`;
+    return `Insufficient ${asset.symbol} balance: need ${formatUnits(item.amount, asset.decimals)}, have ${formatUnits(balances[index], asset.decimals)}. Fund your wallet on chain ${detail.market.chainId} before execution.`;
   }
 }
 
@@ -662,8 +656,7 @@ export async function buildReviewPlan(
 ): Promise<ReviewPlan> {
   const owner = localAddress(ownerValue, 'owner');
   const salt = assertSalt(saltValue);
-  if (request.chainId !== LOCAL_CHAIN_ID)
-    throw new Error('Only the verified local chain is available.');
+  if (request.chainId !== detail.market.chainId) throw new Error('Wrong chain.');
   if (detail.market.status !== 'available')
     throw new Error(detail.market.reason ?? 'Market unavailable.');
   if (!quote?.eligible)

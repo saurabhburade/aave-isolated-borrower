@@ -1,8 +1,8 @@
 import type { Asset } from './domain.ts';
+import { LOCAL_CHAIN_ID } from './validation.ts';
 
 export const AAVE_TOKEN_ENDPOINT = 'https://api.v4.aave.com/graphql';
 // The supported Anvil deployment forks Ethereum mainnet; 31337 is not an API chain.
-const SOURCE_CHAIN_ID = 1;
 const CACHE_MS = 60 * 60 * 1000;
 const RETRY_MS = 30 * 1000;
 const TOKEN_QUERY = `query TokenMetadata($request: SwappableTokensRequest!) {
@@ -21,8 +21,8 @@ interface TokenMetadata {
 export function createTokenMetadataLoader(fetcher: typeof fetch = fetch) {
   const cache = new Map<string, { expires: number; value: Promise<Map<string, TokenMetadata>> }>();
 
-  async function load(addresses: string[]) {
-    const key = addresses.join(',');
+  async function load(addresses: string[], sourceChainId: number) {
+    const key = `${sourceChainId}:${addresses.join(',')}`;
     const cached = cache.get(key);
     if (cached && cached.expires > Date.now()) return cached.value;
     const entry = {
@@ -31,10 +31,10 @@ export function createTokenMetadataLoader(fetcher: typeof fetch = fetch) {
     };
     entry.value = (async () => {
       try {
-        // Explicit tokens supplement Aave's default list with all our local reserves.
+        // Explicit tokens supplement Aave's default list with the selected reserves.
         const variables = {
           request: {
-            query: { tokens: addresses.map((address) => ({ chainId: SOURCE_CHAIN_ID, address })) },
+            query: { tokens: addresses.map((address) => ({ chainId: sourceChainId, address })) },
           },
         };
         const response = await fetcher(AAVE_TOKEN_ENDPOINT, {
@@ -54,7 +54,7 @@ export function createTokenMetadataLoader(fetcher: typeof fetch = fetch) {
         const tokens = new Map<string, TokenMetadata>();
         for (const token of result.data.swappableTokens) {
           if (
-            token?.chain?.chainId !== SOURCE_CHAIN_ID ||
+            token?.chain?.chainId !== sourceChainId ||
             typeof token.address !== 'string' ||
             !token.info
           )
@@ -72,10 +72,10 @@ export function createTokenMetadataLoader(fetcher: typeof fetch = fetch) {
     return entry.value;
   }
 
-  return async (assets: Asset[]): Promise<Asset[]> => {
+  return async (assets: Asset[], chainId = LOCAL_CHAIN_ID): Promise<Asset[]> => {
     if (!assets.length) return assets;
     const addresses = [...new Set(assets.map((asset) => asset.address.toLowerCase()))].sort();
-    const tokens = await load(addresses);
+    const tokens = await load(addresses, chainId === LOCAL_CHAIN_ID ? 1 : chainId);
     return assets.map((asset) => {
       const token = tokens.get(asset.address.toLowerCase());
       if (!token || token.info.decimals !== asset.decimals) return asset;

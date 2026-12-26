@@ -2,12 +2,13 @@
 
 Deployment manifests identify the factory and protocol contracts used by the application. The backend verifies their chain, addresses, and code hashes before enabling execution.
 
-| File                     | Purpose                                                                                                |
-| ------------------------ | ------------------------------------------------------------------------------------------------------ |
-| `verified-ethereum.json` | Reference Ethereum V3 Pool and V4 Main Spoke identities, implementation hashes, and lifecycle evidence |
-| `local.json`             | Factory deployment and optional market pins for the local Ethereum fork                                |
+| File                     | Purpose                                                                                                                                |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `verified-ethereum.json` | Reference Ethereum V3 Pool and V4 Main Spoke identities, implementation hashes, and lifecycle evidence                                 |
+| `local.json`             | Factory deployment and optional market pins for the local Ethereum fork                                                                |
+| `public.json`            | PositionFactory addresses, deployment blocks, RPC defaults, and shared runtime bytecode hash for Ethereum, Base, and Avalanche C-Chain |
 
-The reference manifest has no public application factory. Local execution uses Anvil chain 31337.
+Select Ethereum, Base, or Avalanche C-Chain in the web app to use a public deployment. The web server uses the manifest RPC defaults and accepts `ETHEREUM_RPC_URL`, `BASE_RPC_URL`, and `AVALANCHE_RPC_URL` overrides. Local development uses Anvil chain 31337. See the [indexer setup](../../apps/indexer/README.md) to index public factory events.
 
 ## Generate the local manifest
 

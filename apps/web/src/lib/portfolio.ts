@@ -1,14 +1,17 @@
-import { type Address, formatUnits, type Hex, parseAbiItem } from 'viem';
+import { type Address, BaseError, formatUnits, type Hex, parseAbiItem } from 'viem';
 import { accountAbi } from './abis.ts';
 import {
-  createLocalClient,
+  createChainClient,
   loadDeploymentManifest,
   type ManifestMarket,
   marketId,
+  unavailableFreshness,
+  verifyDeploymentCode,
 } from './deployment.ts';
 import { discoverMarkets } from './discovery.ts';
 import type { Activity, Position } from './domain.ts';
 import { positionReserveTokens, readNativePosition } from './native.ts';
+import { getNetwork } from './networks.ts';
 import { mapRpc } from './rpc-batch.ts';
 import { LOCAL_CHAIN_ID, localAddress } from './validation.ts';
 
@@ -35,14 +38,15 @@ function unknownPosition(
   owner: Address,
   salt: Hex,
   reason: string,
+  chainId: number,
 ): Position {
   const market = {
-    id: marketId(LOCAL_CHAIN_ID, manifest.version, manifest.venue),
-    chainId: LOCAL_CHAIN_ID,
+    id: marketId(chainId, manifest.version, manifest.venue),
+    chainId,
     version: manifest.version,
     venue: manifest.venue,
     name: manifest.name,
-    network: manifest.network ?? 'Anvil fork',
+    network: manifest.network ?? getNetwork(chainId)?.name ?? String(chainId),
     assets: [],
     status: 'unavailable' as const,
     reason,
@@ -50,8 +54,8 @@ function unknownPosition(
     revision: manifest.revision,
   };
   return {
-    id: `${LOCAL_CHAIN_ID}/${account.toLowerCase()}`,
-    chainId: LOCAL_CHAIN_ID,
+    id: `${chainId}/${account.toLowerCase()}`,
+    chainId,
     account,
     owner,
     market,
@@ -66,65 +70,105 @@ function unknownPosition(
       debtUsd: null,
       riskPremiumBps: null,
     },
-    freshness: { status: 'unavailable', observedAt: null, blockNumber: null, reason },
+    freshness: unavailableFreshness(reason),
     activity: [],
     status: 'unknown',
   };
 }
 
+async function readLogs<T>(
+  fromBlock: bigint,
+  toBlock: bigint,
+  read: (from: bigint, to: bigint) => Promise<T[]>,
+): Promise<T[]> {
+  const logs: T[] = [];
+  let span = toBlock - fromBlock + 1n;
+  while (fromBlock <= toBlock) {
+    const end = fromBlock + span - 1n;
+    const lastBlock = end < toBlock ? end : toBlock;
+    try {
+      for (const log of await read(fromBlock, lastBlock)) logs.push(log);
+      fromBlock = lastBlock + 1n;
+    } catch (error) {
+      if (
+        !(error instanceof BaseError) ||
+        !/block range|query returned more than|response size/i.test(error.details) ||
+        lastBlock === fromBlock
+      )
+        throw error;
+      span = (lastBlock - fromBlock + 1n) / 2n;
+    }
+  }
+  return logs;
+}
+
 export async function loadPortfolio(
   ownerValue: unknown,
   chainId = LOCAL_CHAIN_ID,
-  client = createLocalClient(),
+  publicClient?: ReturnType<typeof createChainClient>,
 ): Promise<{ positions: Position[]; freshness: Position['freshness'] }> {
   const owner = localAddress(ownerValue, 'owner');
-  if (chainId !== LOCAL_CHAIN_ID) throw new Error('Only the verified local chain is available.');
-  const state = await loadDeploymentManifest();
-  if (!state.manifest)
+  const { manifest, reason } = await loadDeploymentManifest(chainId);
+  if (!manifest)
     return {
       positions: [],
-      freshness: {
-        status: 'unavailable',
-        observedAt: null,
-        blockNumber: null,
-        reason: state.reason,
-      },
+      freshness: unavailableFreshness(reason ?? 'Deployment manifest unavailable.'),
     };
+  const client = publicClient ?? createChainClient(chainId);
   const [actualChainId, block] = await Promise.all([client.getChainId(), client.getBlock()]);
-  if (actualChainId !== LOCAL_CHAIN_ID)
-    throw new Error('RPC chain does not match the requested chain.');
-  const created = await client.getLogs({
-    address: state.manifest.factory,
-    event: positionCreatedEvent,
-    strict: true,
-    args: { owner },
-    fromBlock: BigInt(state.manifest.forkBlock) + 1n,
-    toBlock: block.number,
-  });
+  if (actualChainId !== chainId) throw new Error('RPC chain does not match the requested chain.');
+  if (
+    !(await verifyDeploymentCode(
+      client,
+      manifest.factory,
+      manifest.factoryCodeHash,
+      manifest.factoryImplementationAddress,
+      manifest.factoryImplementationCodeHash,
+    ))
+  )
+    throw new Error('Factory bytecode hash does not match the verified manifest.');
+  const startBlock =
+    manifest.startBlock === undefined
+      ? BigInt(manifest.forkBlock) + 1n
+      : BigInt(manifest.startBlock);
+  const created = await readLogs(startBlock, block.number, (fromBlock, toBlock) =>
+    client.getLogs({
+      address: manifest.factory,
+      event: positionCreatedEvent,
+      strict: true,
+      args: { owner },
+      fromBlock,
+      toBlock,
+    }),
+  );
+  const observed = { observedAt: new Date().toISOString(), blockNumber: block.number.toString() };
+  if (!created.length) return { positions: [], freshness: { status: 'fresh', ...observed } };
   const marketIds = [
     ...new Set(
       created.map((log) =>
-        marketId(LOCAL_CHAIN_ID, Number(log.args.version) as 3 | 4, log.args.venue as Address),
+        marketId(chainId, Number(log.args.version) as 3 | 4, log.args.venue as Address),
       ),
     ),
   ];
-  const discovery = await discoverMarkets(client, { marketIds: undefined, summary: true });
+  const discovery = await discoverMarkets(client, { chainId, summary: true });
   const recognized = marketIds.filter((id) => discovery.details.has(id));
   const actionsByAccount = new Map<Address, PositionActionLog[]>();
   const tokensByMarket = new Map<string, Set<Address>>();
   const completeInventory = new Set<string>();
   await mapRpc(created, async (log) => {
-    const id = marketId(LOCAL_CHAIN_ID, Number(log.args.version) as 3 | 4, log.args.venue);
+    const id = marketId(chainId, Number(log.args.version) as 3 | 4, log.args.venue);
     const candidate = discovery.details.get(id);
     if (!candidate) return;
     try {
-      const actions = await client.getLogs({
-        address: log.args.account,
-        event: actionEvent,
-        strict: true,
-        fromBlock: log.blockNumber,
-        toBlock: block.number,
-      });
+      const actions = await readLogs(log.blockNumber, block.number, (fromBlock, toBlock) =>
+        client.getLogs({
+          address: log.args.account,
+          event: actionEvent,
+          strict: true,
+          fromBlock,
+          toBlock,
+        }),
+      );
       actionsByAccount.set(log.args.account, actions);
       const tokens = await positionReserveTokens(
         client,
@@ -148,6 +192,7 @@ export async function loadPortfolio(
   });
   const inventories = await mapRpc(recognized, async (id) =>
     discoverMarkets(client, {
+      chainId,
       marketIds: [id],
       assetIds: completeInventory.has(id) ? undefined : [...(tokensByMarket.get(id) ?? [])],
     }),
@@ -159,19 +204,20 @@ export async function loadPortfolio(
     const venue = log.args.venue as Address;
     const version = Number(log.args.version) as 3 | 4;
     const salt = log.args.salt as Hex;
-    const detail = details.get(marketId(LOCAL_CHAIN_ID, version, venue));
+    const detail = details.get(marketId(chainId, version, venue));
     if (!detail) {
-      const manifest = state.manifest.markets.find(
+      const market = manifest.markets.find(
         (candidate) =>
           candidate.version === version && candidate.venue.toLowerCase() === venue.toLowerCase(),
       );
       positions.push(
         unknownPosition(
-          manifest ?? { version, venue, name: `Aave V${version} market` },
+          market ?? { version, venue, name: `Aave V${version} market` },
           account,
           owner,
           salt,
           'Position market was not discoverable at the current block.',
+          chainId,
         ),
       );
       continue;
@@ -181,7 +227,7 @@ export async function loadPortfolio(
         actualOwner,
         actualVersion,
         actualVenue,
-        actualChainId,
+        accountChainId,
         actualSalt,
         stateData,
         actions,
@@ -219,26 +265,30 @@ export async function loadPortfolio(
         }),
         readNativePosition(client, detail, account, owner, salt, block.number),
         actionsByAccount.get(account) ??
+          readLogs(log.blockNumber, block.number, (fromBlock, toBlock) =>
+            client.getLogs({
+              address: account,
+              event: actionEvent,
+              strict: true,
+              fromBlock,
+              toBlock,
+            }),
+          ),
+        readLogs(log.blockNumber, block.number, (fromBlock, toBlock) =>
           client.getLogs({
             address: account,
-            event: actionEvent,
+            event: executedEvent,
             strict: true,
-            fromBlock: log.blockNumber,
-            toBlock: block.number,
+            fromBlock,
+            toBlock,
           }),
-        client.getLogs({
-          address: account,
-          event: executedEvent,
-          strict: true,
-          fromBlock: log.blockNumber,
-          toBlock: block.number,
-        }),
+        ),
       ]);
       if (
         actualOwner.toLowerCase() !== owner.toLowerCase() ||
         Number(actualVersion) !== version ||
         actualVenue.toLowerCase() !== venue.toLowerCase() ||
-        Number(actualChainId) !== LOCAL_CHAIN_ID ||
+        Number(accountChainId) !== chainId ||
         actualSalt.toLowerCase() !== salt.toLowerCase()
       )
         throw new Error('Position account immutable binding does not match its creation event.');
@@ -251,7 +301,7 @@ export async function loadPortfolio(
         }),
       );
       const activity: Activity[] = actions.map((event) => ({
-        id: `${LOCAL_CHAIN_ID}:${event.transactionHash}:${event.logIndex}`,
+        id: `${chainId}:${event.transactionHash}:${event.logIndex}`,
         kind:
           [
             'Supply',
@@ -280,8 +330,8 @@ export async function loadPortfolio(
           ? allAssets
           : detail.market.assets;
       positions.push({
-        id: `${LOCAL_CHAIN_ID}/${account.toLowerCase()}`,
-        chainId: LOCAL_CHAIN_ID,
+        id: `${chainId}/${account.toLowerCase()}`,
+        chainId,
         account,
         owner,
         market: { ...detail.market, assets },
@@ -297,7 +347,12 @@ export async function loadPortfolio(
           account,
           owner,
           salt,
-          error instanceof Error ? error.message : 'Native position read failed.',
+          error instanceof BaseError
+            ? error.shortMessage
+            : error instanceof Error
+              ? error.message
+              : 'Native position read failed.',
+          chainId,
         ),
       );
     }
@@ -306,8 +361,7 @@ export async function loadPortfolio(
     positions,
     freshness: {
       status: discovery.freshness.status,
-      observedAt: new Date().toISOString(),
-      blockNumber: block.number.toString(),
+      ...observed,
       ...(discovery.freshness.reason ? { reason: discovery.freshness.reason } : {}),
     },
   };
@@ -317,7 +371,7 @@ export async function loadPosition(
   accountValue: unknown,
   ownerValue: unknown,
   chainId = LOCAL_CHAIN_ID,
-  client = createLocalClient(),
+  client?: ReturnType<typeof createChainClient>,
 ): Promise<{ position: Position | null; freshness: Position['freshness'] }> {
   const account = localAddress(accountValue, 'account');
   const owner = localAddress(ownerValue, 'owner');

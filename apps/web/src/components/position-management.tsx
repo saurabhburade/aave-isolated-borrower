@@ -8,7 +8,7 @@ import { formatUnits, maxUint256, parseUnits } from 'viem';
 import { Button } from '@/components/ui/button';
 import { InputGroup, InputGroupAddon, InputGroupInput } from '@/components/ui/input-group';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useMarketCatalog } from '@/hooks/use-protocol-data';
+import { prepareManagement, useMarketCatalog } from '@/hooks/use-protocol-data';
 import { useTransactionFlow } from '@/hooks/use-transaction-flow';
 import { useWalletBalance } from '@/hooks/use-wallet-balances';
 import type { Asset, ManagementAction, Position, RiskMetrics } from '@/lib/domain';
@@ -18,6 +18,7 @@ import { managementWarning } from '@/lib/management-policy';
 import type { CatalogMarket } from '@/lib/market-catalog';
 import { maximumRepayment } from '@/lib/repayment';
 import { formatAmount, formatUsd, getHealthFactorColor, shortAddress } from '@/lib/utils';
+import { LOCAL_CHAIN_ID } from '@/lib/validation';
 import { AaveTransactionStatus } from './aave-transaction-status';
 import { AssetPicker } from './asset-picker';
 import { ConfirmationDialog } from './confirmation-dialog';
@@ -375,7 +376,11 @@ export function PositionManagementDialog({
     )
       return;
     try {
-      await execution.execute(async () => buildPositionManagementPlan(position, action));
+      await execution.execute(async (signal) =>
+        position.chainId === LOCAL_CHAIN_ID
+          ? buildPositionManagementPlan(position, action)
+          : prepareManagement(position, action, signal),
+      );
     } catch {
       // The transaction flow displays preparation and wallet errors.
     }
@@ -405,6 +410,7 @@ export function PositionManagementDialog({
         <>
           {warning ? <InlineNotice>{warning}</InlineNotice> : null}
           <AaveTransactionStatus
+            chainId={position?.chainId}
             phase={execution.phase}
             error={execution.error}
             hash={execution.hash}

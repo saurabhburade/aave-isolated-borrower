@@ -91,7 +91,11 @@ export function AssetPicker({
             </div>
             <div className="picker-chain-options">
               {networks
-                .filter((item) => item.name.toLowerCase().includes(chainQuery.toLowerCase()))
+                .filter(
+                  (item) =>
+                    item.id === chainId &&
+                    item.name.toLowerCase().includes(chainQuery.toLowerCase()),
+                )
                 .map((item) => (
                   <button key={item.id} className="chain-option" aria-pressed="true" type="button">
                     <NetworkIcon network={item} />

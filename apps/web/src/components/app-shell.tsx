@@ -116,7 +116,7 @@ function Header({ chainId, section }: { chainId: number; section: AppSection }) 
               size="sm"
               onClick={() => switchChain({ chainId })}
             >
-              Switch to Anvil
+              Switch to {network.name}
             </ReferenceButton>
           ) : null}
           <WalletButton />
@@ -149,7 +149,7 @@ function Header({ chainId, section }: { chainId: number; section: AppSection }) 
                     className="network-menu-item"
                     onClick={() => switchChain({ chainId })}
                   >
-                    Switch to Anvil
+                    Switch to {network.name}
                   </DropdownMenuItem>
                 ) : null}
               </DropdownMenuGroup>
@@ -169,7 +169,7 @@ export function AppShell({ chainId, section }: { chainId: number; section: AppSe
       <Header chainId={chainId} section={section} />
       <main className={section === 'borrow' ? 'workspace' : 'shell-content'}>
         {section === 'borrow' ? (
-          <BorrowWorkspace chainId={chainId} />
+          <BorrowWorkspace key={chainId} chainId={chainId} />
         ) : section === 'about' ? (
           <AboutView />
         ) : (

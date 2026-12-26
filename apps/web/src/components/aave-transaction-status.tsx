@@ -1,6 +1,7 @@
 'use client';
 
 import type { ApprovalTransaction } from '@/hooks/use-transaction-flow';
+import { getNetwork } from '@/lib/networks';
 import { TransactionStatus, type TransactionStep } from './transaction-status';
 
 const phases: Record<string, { title: string; label: string; state: TransactionStep['state'] }> = {
@@ -16,12 +17,14 @@ const phases: Record<string, { title: string; label: string; state: TransactionS
 };
 
 export function AaveTransactionStatus({
+  chainId,
   phase,
   error,
   hash,
   approvalTransactions = [],
   management = false,
 }: {
+  chainId?: number;
   phase: string;
   error: string | null;
   hash: string | null;
@@ -55,7 +58,7 @@ export function AaveTransactionStatus({
     <TransactionStatus
       label="Position transaction progress"
       steps={steps}
-      explorerUrl="https://etherscan.io"
+      explorerUrl={(chainId && getNetwork(chainId)?.explorerUrl) || 'https://etherscan.io'}
       warning={pending}
       error={
         pending

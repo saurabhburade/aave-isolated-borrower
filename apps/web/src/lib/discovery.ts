@@ -15,7 +15,7 @@ import {
   v4SpokeAbi,
 } from './abis.ts';
 import {
-  createLocalClient,
+  createChainClient,
   loadDeploymentManifest,
   type MarketDefinition,
   marketId,
@@ -94,6 +94,7 @@ async function tokenMetadata(
 async function discoverV3(
   client: PublicClient,
   raw: MarketDefinition,
+  chainId: number,
   blockNumber: bigint,
   assetIds?: readonly string[],
 ): Promise<MarketDiscovery> {
@@ -156,8 +157,8 @@ async function discoverV3(
       ]);
       const data = BigInt(config);
       const asset: Asset = {
-        id: `${marketId(LOCAL_CHAIN_ID, 3, venue)}/${address.toLowerCase()}`,
-        tokenId: `${LOCAL_CHAIN_ID}/${address.toLowerCase()}`,
+        id: `${marketId(chainId, 3, venue)}/${address.toLowerCase()}`,
+        tokenId: `${chainId}/${address.toLowerCase()}`,
         address,
         symbol: meta.symbol,
         name: meta.name,
@@ -221,8 +222,8 @@ async function discoverV3(
     },
   );
   const market: Market = {
-    id: marketId(LOCAL_CHAIN_ID, 3, venue),
-    chainId: LOCAL_CHAIN_ID,
+    id: marketId(chainId, 3, venue),
+    chainId,
     version: 3,
     venue,
     name: raw.name,
@@ -247,6 +248,7 @@ async function discoverV3(
 async function discoverV4(
   client: PublicClient,
   raw: MarketDefinition,
+  chainId: number,
   blockNumber: bigint,
   assetIds?: readonly string[],
 ): Promise<MarketDiscovery> {
@@ -286,8 +288,8 @@ async function discoverV4(
       const assetId = BigInt(reserve[2]);
       const meta = await tokenMetadata(client, address, blockNumber);
       const asset: Asset = {
-        id: `${marketId(LOCAL_CHAIN_ID, 4, venue)}/${index.toString()}/${address.toLowerCase()}`,
-        tokenId: `${LOCAL_CHAIN_ID}/${address.toLowerCase()}`,
+        id: `${marketId(chainId, 4, venue)}/${index.toString()}/${address.toLowerCase()}`,
+        tokenId: `${chainId}/${address.toLowerCase()}`,
         address,
         symbol: meta.symbol,
         name: meta.name,
@@ -382,8 +384,8 @@ async function discoverV4(
   );
   const market: Market = {
     preferredDebtReserveIds: raw.preferredDebtReserveIds,
-    id: marketId(LOCAL_CHAIN_ID, 4, venue),
-    chainId: LOCAL_CHAIN_ID,
+    id: marketId(chainId, 4, venue),
+    chainId,
     version: 4,
     venue,
     name: raw.name,
@@ -405,38 +407,41 @@ async function discoverV4(
 }
 
 export interface DiscoveryOptions {
+  chainId?: number;
   marketIds?: readonly string[];
   assetIds?: readonly string[];
   summary?: boolean;
 }
 
-/** Official Ethereum catalog supplies venues; deployment entries keep local pins and reserve preferences. */
+/** The official catalog supplies venues; deployment entries keep bytecode pins and reserve preferences. */
 function marketDefinitions(
-  manifest: Awaited<ReturnType<typeof loadDeploymentManifest>>['manifest'],
+  manifest: NonNullable<Awaited<ReturnType<typeof loadDeploymentManifest>>['manifest']>,
   catalog: MarketCatalog,
+  sourceChainId: number,
 ): MarketDefinition[] {
+  const { chainId } = manifest;
   const definitions = new Map<string, MarketDefinition>();
   for (const item of catalog.markets) {
     if (
-      item.chainId !== 1 ||
+      item.chainId !== sourceChainId ||
       item.isTestnet ||
       !/^0x[0-9a-f]{40}$/i.test(item.venue) ||
       (item.version !== 3 && item.version !== 4)
     )
       continue;
-    const id = marketId(LOCAL_CHAIN_ID, item.version, item.venue);
+    const id = marketId(chainId, item.version, item.venue);
     definitions.set(id, {
       version: item.version,
       venue: item.venue,
       name: item.name,
-      network: 'Ethereum fork',
+      network: chainId === LOCAL_CHAIN_ID ? 'Ethereum fork' : item.network,
       assets: item.reserves
         .filter((asset) => /^0x[0-9a-f]{40}$/i.test(asset.address))
         .map((asset) => ({ ...asset, address: asset.address as ViemAddress })),
     });
   }
-  for (const item of manifest?.markets ?? []) {
-    const id = marketId(LOCAL_CHAIN_ID, item.version, item.venue);
+  for (const item of manifest.markets) {
+    const id = marketId(chainId, item.version, item.venue);
     const catalogAssets = definitions.get(id)?.assets;
     definitions.set(id, { ...item, assets: catalogAssets ?? item.assets });
   }
@@ -452,10 +457,11 @@ export function createMarketDiscoveryLoader({
 } = {}) {
   const cache = new Map<string, { expires: number; value: Promise<MarketDiscovery> }>();
   return async (
-    client = createLocalClient(),
+    publicClient?: PublicClient,
     options: DiscoveryOptions = {},
   ): Promise<Discovery> => {
-    const state = await loadManifest();
+    const chainId = options.chainId ?? LOCAL_CHAIN_ID;
+    const state = await loadManifest(chainId);
     if (!state.manifest)
       return {
         markets: [],
@@ -464,34 +470,38 @@ export function createMarketDiscoveryLoader({
         freshness: unavailableFreshness(state.reason ?? 'Deployment manifest unavailable.'),
       };
     const manifest = state.manifest;
-    if (manifest.chainId !== LOCAL_CHAIN_ID)
+    if (manifest.chainId !== chainId)
       return {
         markets: [],
         assets: [],
         details: new Map(),
-        freshness: unavailableFreshness('Deployment manifest is not for chain 31337.'),
+        freshness: unavailableFreshness(`Deployment manifest is not for chain ${chainId}.`),
       };
-    const catalog = await loadCatalog(1).catch(() => ({
+    const sourceChainId = chainId === LOCAL_CHAIN_ID ? 1 : chainId;
+    const catalog = await loadCatalog(sourceChainId).catch(() => ({
       markets: [],
       errors: ['Aave market discovery is temporarily unavailable.'],
     }));
-    const definitions = marketDefinitions(manifest, catalog);
+    const definitions = marketDefinitions(manifest, catalog, sourceChainId);
     const requested = options.marketIds ? new Set(options.marketIds) : null;
     const selected = definitions.filter(
-      (raw) => !requested || requested.has(marketId(LOCAL_CHAIN_ID, raw.version, raw.venue)),
+      (raw) => !requested || requested.has(marketId(chainId, raw.version, raw.venue)),
     );
     if (
       requested &&
       [...requested].some(
-        (id) => !selected.some((raw) => marketId(LOCAL_CHAIN_ID, raw.version, raw.venue) === id),
+        (id) => !selected.some((raw) => marketId(chainId, raw.version, raw.venue) === id),
       )
     ) {
       throw new Error(
-        'Selected market is not in the official Ethereum Aave catalog or local deployment. Refresh markets and try again.',
+        chainId === LOCAL_CHAIN_ID
+          ? 'Selected market is not in the official Ethereum Aave catalog or local deployment. Refresh markets and try again.'
+          : 'Selected market is not in the official Aave catalog for this network. Refresh markets and try again.',
       );
     }
     try {
-      const [chainId, block, factoryOk] = await Promise.all([
+      const client = publicClient ?? createChainClient(chainId);
+      const [rpcChainId, block, factoryOk] = await Promise.all([
         client.getChainId(),
         client.getBlock(),
         verifyDeploymentCode(
@@ -502,16 +512,16 @@ export function createMarketDiscoveryLoader({
           manifest.factoryImplementationCodeHash,
         ),
       ]);
-      if (chainId !== LOCAL_CHAIN_ID)
-        throw new Error(`RPC chain is ${chainId}, expected ${LOCAL_CHAIN_ID}.`);
+      if (rpcChainId !== chainId)
+        throw new Error(`RPC chain is ${rpcChainId}, expected ${chainId}.`);
       if (!factoryOk)
         throw new Error('Factory bytecode hash does not match the verified manifest.');
       for (const [key, entry] of cache) if (entry.expires <= Date.now()) cache.delete(key);
       const entries = await mapRpc(selected, async (raw) => {
-        const id = marketId(LOCAL_CHAIN_ID, raw.version, raw.venue);
+        const id = marketId(chainId, raw.version, raw.venue);
         if (options.summary) {
           const market: Market = {
-            ...unavailableMarket(raw, ''),
+            ...unavailableMarket(raw, '', chainId),
             status: 'unchecked',
             reason: undefined,
           };
@@ -527,6 +537,7 @@ export function createMarketDiscoveryLoader({
           return [id, candidate] as const;
         }
         const key = JSON.stringify([
+          chainId,
           manifest.factory,
           manifest.factoryCodeHash,
           block.hash ?? block.number.toString(),
@@ -555,7 +566,11 @@ export function createMarketDiscoveryLoader({
                 blockNumber: block.number,
               });
               if (!code || !nonZero(code))
-                throw new Error('This market is not deployed at the current fork block.');
+                throw new Error(
+                  chainId === LOCAL_CHAIN_ID
+                    ? 'This market is not deployed at the current fork block.'
+                    : 'This market is not deployed at the current block.',
+                );
             }
             if (raw.version === 3) {
               const provider = await client.readContract({
@@ -585,8 +600,8 @@ export function createMarketDiscoveryLoader({
                 );
             }
             return raw.version === 3
-              ? discoverV3(client, raw, block.number, options.assetIds)
-              : discoverV4(client, raw, block.number, options.assetIds);
+              ? discoverV3(client, raw, chainId, block.number, options.assetIds)
+              : discoverV4(client, raw, chainId, block.number, options.assetIds);
           })();
           cached = { expires: Infinity, value };
           cache.set(key, cached);
@@ -605,7 +620,7 @@ export function createMarketDiscoveryLoader({
                 ? error.message
                 : 'Native market discovery failed.';
           const unavailable: MarketDiscovery = {
-            market: unavailableMarket(raw, reason),
+            market: unavailableMarket(raw, reason, chainId),
             reserves: [],
             freshness: unavailableFreshness(reason),
           };
@@ -638,8 +653,7 @@ export function createMarketDiscoveryLoader({
           blockNumber: block.number.toString(),
           ...(!available
             ? {
-                reason:
-                  markets[0]?.reason ?? 'No compatible market is available on the current fork.',
+                reason: markets[0]?.reason ?? 'No compatible market is available on this network.',
               }
             : {}),
         },
@@ -650,9 +664,9 @@ export function createMarketDiscoveryLoader({
           ? error.shortMessage
           : error instanceof Error
             ? error.message
-            : 'Local chain discovery failed.';
+            : 'Chain discovery failed.';
       return {
-        markets: selected.map((raw) => unavailableMarket(raw, reason)),
+        markets: selected.map((raw) => unavailableMarket(raw, reason, chainId)),
         assets: [],
         details: new Map(),
         freshness: unavailableFreshness(reason),

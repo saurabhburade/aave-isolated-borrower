@@ -1,5 +1,6 @@
 import { type Address, getAddress, type Hex, isAddress, parseUnits } from 'viem';
 import type { BorrowRequest, ManagementAction, ProtocolVersion } from './domain.ts';
+import { getNetwork } from './networks.ts';
 
 export const LOCAL_CHAIN_ID = 31337;
 export const LOCAL_RPC_URL = 'http://127.0.0.1:8557';
@@ -50,8 +51,8 @@ export function assertProtocolVersion(value: unknown): ProtocolVersion {
 export function validateBorrowRequest(input: unknown): BorrowRequest {
   if (!input || typeof input !== 'object') throw new Error('Borrow request is required.');
   const body = input as Record<string, unknown>;
-  if (body.chainId !== LOCAL_CHAIN_ID)
-    throw new Error('Only the verified local chain is available.');
+  if (typeof body.chainId !== 'number' || !getNetwork(body.chainId))
+    throw new Error('Unsupported network.');
   if (!Array.isArray(body.collaterals) || body.collaterals.length === 0)
     throw new Error('At least one collateral is required.');
   const seen = new Set<string>();
@@ -75,7 +76,7 @@ export function validateBorrowRequest(input: unknown): BorrowRequest {
   if (seen.has(debt.assetId))
     throw new Error('The debt reserve must differ from collateral reserves.');
   return {
-    chainId: LOCAL_CHAIN_ID,
+    chainId: body.chainId,
     collaterals,
     debt: { assetId: debt.assetId, amount: debt.amount as string },
   };

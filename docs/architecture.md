@@ -2,10 +2,10 @@
 
 The application has four data boundaries:
 
-1. Discovery verifies the local factory deployment, combines the official Ethereum Aave catalog with optional local market pins, and validates each selected venue on the fork. Pinned venues retain their bytecode and ERC-1967 implementation checks. Dynamic venues must have deployed code and expose the expected V3 provider/Pool binding or V4 reserve inventory before their full native reserves are read.
+1. Discovery verifies the factory on the selected chain and uses that chain’s official Aave catalog. Anvil uses the Ethereum catalog and can add market pins from its local manifest. Pinned venues retain their bytecode and ERC-1967 implementation checks. Dynamic venues must have deployed code and expose the expected V3 provider/Pool binding or V4 reserve inventory before their full native reserves are read.
 2. Quotes validate a complete collateral/debt basket against one venue. A quote is informational until the exact owner, salt, approvals, block, and native execution path have been simulated.
 3. Execution encodes only the frozen `PositionFactory.createPosition` and `PositionAccount.execute` actions. The predicted account is the approval spender and the immutable owner is the payout recipient.
-4. Portfolio reads are native account reads. Envio and factory/account logs are discovery and activity sources, with a chain-log fallback when the indexer is absent or behind.
+4. The web app discovers positions and activity from factory and account logs on the selected chain. Current balances, debt, and risk come from native reads. Envio can separately index the same creation and activity events.
 
 Every identity is chain-qualified. Market identity is `chain/version/venue`; position identity is `chain/account`; a V4 reserve keeps its Spoke-local `reserveId` and Hub mapping. Global form assets use `Asset.tokenId = chain/token`; ambiguous same-underlying reserves require an exact reserve ID or an explicit `preferredDebtReserveIds` choice in the verified manifest. Bluechip defaults to Core USDC reserve 7, while retaining its separate Prime USDC reserve for explicit position operations.
 
@@ -15,7 +15,7 @@ Comparison row IDs are API catalog identities with a separate `executionMarketId
 
 Native `/api/markets` discovery still verifies contract identities and reserve support for execution. Its optional token metadata enrichment uses V4 `swappableTokens`, matched by source chain, address and decimals. API catalog inclusion never grants execution support.
 
-The server fails closed when the local manifest, chain, bytecode, reserve inventory, or native simulation is unavailable. Missing debt, risk, or indexer rows are unknown-not zero.
+Public-chain creation and management use server-prepared plans. The server verifies the RPC chain, configured factory bytecode, and selected venue before encoding calldata. Management also checks the account’s immutable binding. When a native read fails, the corresponding debt, risk, or balance remains unknown.
 
 The Borrow widget requests `/api/markets?summary=true` for factory-verified candidate identities. These candidates are marked unchecked; their venue and adapter checks run when selected, avoiding speculative RPC reads across the entire catalog. Quotes and review read only the selected market’s requested collateral/debt reserves, so an unrelated stale reserve cannot block the new position; V3 portfolio reads combine native user-configuration reserve IDs with account action history to retain disabled supplies, while V4 retains complete inventories; `/api/markets` retains a complete inventory for local tooling. Concurrent native inventory requests share a ten-second cache bound to the observed block hash, factory, market configuration and requested token basket. Failed reads are retried, and factory verification runs before cache reuse. Quotes are keyed by market, basket, owner and salt so changing markets cannot reuse another market’s execution approval. A successful wallet-bound selected-market quote includes its server-prepared signing plan. Opening review reuses that plan immediately; an expired or missing plan is refreshed. Position checking has a visible busy label, a bounded timeout and an explicit retry through Refresh. Wallet actions and transaction confirmation have distinct labels.
 
