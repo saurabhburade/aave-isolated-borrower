@@ -5,7 +5,9 @@ import { ArrowUpRight } from 'lucide-react';
 import Link from 'next/link';
 import type { Freshness, Position } from '@/lib/domain';
 import { hasPositionBalance } from '@/lib/portfolio-summary';
+import { LOCAL_CHAIN_ID } from '@/lib/validation';
 import { PortfolioOverview } from './portfolio-overview';
+import { PositionActivity } from './position-activity';
 import { PositionsTable, PositionsTableSkeleton } from './positions-table';
 import { Button } from './ui/button';
 import { Separator } from './ui/separator';
@@ -113,6 +115,9 @@ export function PositionsPortfolio({
           )}
         </div>
       </div>
+      {chainId !== LOCAL_CHAIN_ID && (available || positions.length > 0) ? (
+        <PositionActivity chainId={chainId} positions={positions} />
+      ) : null}
     </section>
   );
 }

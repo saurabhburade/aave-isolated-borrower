@@ -10,6 +10,7 @@ import {
 } from './execution.ts';
 import { getNetwork } from './networks.ts';
 import { loadPortfolio, loadPosition } from './portfolio.ts';
+import { PositionIndexerError } from './server-position-indexer.ts';
 import { enrichTokenMetadata } from './server-token-metadata.ts';
 import { repayFunding } from './transaction-batch.ts';
 import {
@@ -24,6 +25,7 @@ export function json<T>(body: T, status = 200): Response {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 export function errorResponse(error: unknown, status = 400): Response {
+  if (error instanceof PositionIndexerError) status = 503;
   const body: ApiError = {
     error:
       error instanceof BaseError

@@ -2,7 +2,7 @@
 
 An Envio HyperIndex service that indexes position creation, actions, and execution history. Position and event identifiers include the chain ID.
 
-The indexer exposes position discovery and history through GraphQL. The web app reads factory and account logs directly and loads balances, debt, health factors, and risk premiums from the protocol.
+The public Positions page uses Envio GraphQL for position discovery and activity. Balances, debt, health factors, and risk premiums come from protocol reads.
 
 ## Run locally
 
@@ -23,6 +23,8 @@ pnpm dev:indexer
 ```sh
 pnpm --filter @aave-isolated/indexer dev --config config.public.yaml
 ```
+
+Set `ENVIO_GRAPHQL_URL` in the web server environment to the public indexer's GraphQL URL, such as `http://127.0.0.1:8080/v1/graphql` for a local Hasura instance running the public config. Set `ENVIO_GRAPHQL_BEARER_TOKEN` if the endpoint requires bearer authentication. The Positions page reports an unavailable or syncing indexer as an error. Anvil discovery uses the local factory logs.
 
 ## Source layout
 

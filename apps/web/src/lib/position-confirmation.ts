@@ -36,7 +36,9 @@ export async function waitForPositionConfirmation(
         position.chainId === plan.market.chainId &&
         position.market?.id === plan.market.id &&
         position.freshness.blockNumber !== null &&
-        BigInt(position.freshness.blockNumber) >= confirmedBlock
+        BigInt(position.freshness.blockNumber) >= confirmedBlock &&
+        (position.freshness.indexedBlockNumber === undefined ||
+          BigInt(position.freshness.indexedBlockNumber) >= confirmedBlock)
       )
         return true;
     } catch {

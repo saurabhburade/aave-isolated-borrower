@@ -6,6 +6,7 @@ export interface Freshness {
   status: 'fresh' | 'stale' | 'unavailable';
   observedAt: string | null;
   blockNumber: string | null;
+  indexedBlockNumber?: string;
   reason?: string;
 }
 export interface Asset {
@@ -92,7 +93,7 @@ export interface Activity {
   assetSymbol?: string;
   amount?: string;
   transactionHash: Hex;
-  timestamp: string;
+  timestamp?: string;
   blockNumber: string;
 }
 export interface Position {

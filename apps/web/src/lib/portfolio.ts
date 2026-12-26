@@ -1,5 +1,5 @@
 import { type Address, BaseError, formatUnits, type Hex, parseAbiItem } from 'viem';
-import { accountAbi } from './abis.ts';
+import { accountAbi, factoryAbi } from './abis.ts';
 import {
   createChainClient,
   loadDeploymentManifest,
@@ -13,6 +13,11 @@ import type { Activity, Position } from './domain.ts';
 import { positionReserveTokens, readNativePosition } from './native.ts';
 import { getNetwork } from './networks.ts';
 import { mapRpc } from './rpc-batch.ts';
+import {
+  loadIndexedPositions,
+  type PositionAction,
+  type PositionIdentity,
+} from './server-position-indexer.ts';
 import { LOCAL_CHAIN_ID, localAddress } from './validation.ts';
 
 const positionCreatedEvent = parseAbiItem(
@@ -24,13 +29,6 @@ const actionEvent = parseAbiItem(
 const executedEvent = parseAbiItem(
   'event AccountExecuted(address indexed owner,uint256 actionCount)',
 );
-type PositionActionLog = {
-  args: { kind: number; token: Address; reserveId: bigint; amount: bigint; enabled: boolean };
-  blockNumber: bigint;
-  transactionHash: Hex;
-  logIndex: number;
-};
-
 function unknownPosition(
   manifest: Pick<ManifestMarket, 'version' | 'venue' | 'name'> &
     Partial<Pick<ManifestMarket, 'network' | 'verifiedBlock' | 'revision'>>,
@@ -39,6 +37,7 @@ function unknownPosition(
   salt: Hex,
   reason: string,
   chainId: number,
+  activity: Activity[],
 ): Position {
   const market = {
     id: marketId(chainId, manifest.version, manifest.venue),
@@ -71,7 +70,7 @@ function unknownPosition(
       riskPremiumBps: null,
     },
     freshness: unavailableFreshness(reason),
-    activity: [],
+    activity,
     status: 'unknown',
   };
 }
@@ -114,6 +113,12 @@ export async function loadPortfolio(
       positions: [],
       freshness: unavailableFreshness(reason ?? 'Deployment manifest unavailable.'),
     };
+  if (chainId !== LOCAL_CHAIN_ID && manifest.startBlock === undefined)
+    throw new Error('The public factory deployment block is missing.');
+  const indexed =
+    chainId === LOCAL_CHAIN_ID
+      ? undefined
+      : await loadIndexedPositions(owner, chainId, manifest.startBlock!);
   const client = publicClient ?? createChainClient(chainId);
   const [actualChainId, block] = await Promise.all([client.getChainId(), client.getBlock()]);
   if (actualChainId !== chainId) throw new Error('RPC chain does not match the requested chain.');
@@ -127,54 +132,70 @@ export async function loadPortfolio(
     ))
   )
     throw new Error('Factory bytecode hash does not match the verified manifest.');
-  const startBlock =
-    manifest.startBlock === undefined
-      ? BigInt(manifest.forkBlock) + 1n
-      : BigInt(manifest.startBlock);
-  const created = await readLogs(startBlock, block.number, (fromBlock, toBlock) =>
-    client.getLogs({
-      address: manifest.factory,
-      event: positionCreatedEvent,
-      strict: true,
-      args: { owner },
-      fromBlock,
-      toBlock,
-    }),
-  );
-  const observed = { observedAt: new Date().toISOString(), blockNumber: block.number.toString() };
+  const created: PositionIdentity[] = indexed
+    ? indexed.positions
+    : (
+        await readLogs(BigInt(manifest.forkBlock!) + 1n, block.number, (fromBlock, toBlock) =>
+          client.getLogs({
+            address: manifest.factory,
+            event: positionCreatedEvent,
+            strict: true,
+            args: { owner },
+            fromBlock,
+            toBlock,
+          }),
+        )
+      ).map(({ args, blockNumber }) => ({
+        account: args.account,
+        version: args.version as 3 | 4,
+        venue: args.venue,
+        salt: args.salt,
+        createdBlock: blockNumber,
+      }));
+  const observed = {
+    observedAt: new Date().toISOString(),
+    blockNumber: block.number.toString(),
+    ...(indexed ? { indexedBlockNumber: indexed.indexedBlock.toString() } : {}),
+  };
   if (!created.length) return { positions: [], freshness: { status: 'fresh', ...observed } };
   const marketIds = [
-    ...new Set(
-      created.map((log) =>
-        marketId(chainId, Number(log.args.version) as 3 | 4, log.args.venue as Address),
-      ),
-    ),
+    ...new Set(created.map(({ version, venue }) => marketId(chainId, version, venue))),
   ];
   const discovery = await discoverMarkets(client, { chainId, summary: true });
   const recognized = marketIds.filter((id) => discovery.details.has(id));
-  const actionsByAccount = new Map<Address, PositionActionLog[]>();
+  const actionsByAccount = indexed?.actionsByAccount ?? new Map<Address, PositionAction[]>();
+  const readActions = async ({ account, createdBlock }: PositionIdentity) =>
+    (
+      await readLogs(createdBlock, block.number, (fromBlock, toBlock) =>
+        client.getLogs({ address: account, event: actionEvent, strict: true, fromBlock, toBlock }),
+      )
+    ).map(({ args, ...event }) => ({
+      ...args,
+      blockNumber: event.blockNumber,
+      transactionHash: event.transactionHash,
+      logIndex: event.logIndex,
+    }));
   const tokensByMarket = new Map<string, Set<Address>>();
   const completeInventory = new Set<string>();
-  await mapRpc(created, async (log) => {
-    const id = marketId(chainId, Number(log.args.version) as 3 | 4, log.args.venue);
+  await mapRpc(created, async (position) => {
+    const id = marketId(chainId, position.version, position.venue);
     const candidate = discovery.details.get(id);
     if (!candidate) return;
     try {
-      const actions = await readLogs(log.blockNumber, block.number, (fromBlock, toBlock) =>
-        client.getLogs({
-          address: log.args.account,
-          event: actionEvent,
-          strict: true,
-          fromBlock,
-          toBlock,
-        }),
-      );
-      actionsByAccount.set(log.args.account, actions);
+      const actions = indexed
+        ? (actionsByAccount.get(position.account) ?? [])
+        : await readActions(position);
+      actionsByAccount.set(position.account, actions);
+      if (indexed && indexed.indexedBlock < block.number) {
+        // The latest native state can contain disabled supplies beyond indexed activity.
+        completeInventory.add(id);
+        return;
+      }
       const tokens = await positionReserveTokens(
         client,
         candidate.market,
-        log.args.account,
-        actions.map((action) => action.args.token),
+        position.account,
+        actions.map((action) => action.token),
         block.number,
       );
       if (!tokens) {
@@ -198,13 +219,57 @@ export async function loadPortfolio(
     }),
   );
   const details = new Map(inventories.flatMap((inventory) => [...inventory.details]));
+  const timestamps = new Map<bigint, Promise<string | undefined>>();
+  const activityFor = async (
+    actions: PositionAction[],
+    assets: Position['market']['assets'],
+    version: PositionIdentity['version'],
+  ): Promise<Activity[]> =>
+    mapRpc(actions, async (event) => {
+      let timestamp = timestamps.get(event.blockNumber);
+      if (!timestamp) {
+        timestamp = client
+          .getBlock({ blockNumber: event.blockNumber })
+          .then((eventBlock) => new Date(Number(eventBlock.timestamp) * 1000).toISOString())
+          .catch(() => undefined);
+        timestamps.set(event.blockNumber, timestamp);
+      }
+      const asset = assets.find(
+        (asset) =>
+          asset.address.toLowerCase() === event.token.toLowerCase() &&
+          (version === 3 || asset.reserveId === event.reserveId.toString()),
+      );
+      return {
+        id: `${chainId}:${event.transactionHash}:${event.logIndex}`,
+        kind:
+          [
+            'Supply',
+            'Withdraw',
+            'Borrow',
+            'Repay',
+            event.enabled ? 'Collateral enabled' : 'Collateral disabled',
+            'Risk refreshed',
+          ][event.kind] ?? 'Protocol action',
+        assetSymbol: asset?.symbol,
+        amount: asset && event.kind < 4 ? formatUnits(event.amount, asset.decimals) : undefined,
+        transactionHash: event.transactionHash,
+        timestamp: await timestamp,
+        blockNumber: event.blockNumber.toString(),
+      };
+    });
   const positions: Position[] = [];
-  for (const log of created) {
-    const account = log.args.account as Address;
-    const venue = log.args.venue as Address;
-    const version = Number(log.args.version) as 3 | 4;
-    const salt = log.args.salt as Hex;
-    const detail = details.get(marketId(chainId, version, venue));
+  for (const position of created) {
+    const { account, venue, version, salt, createdBlock } = position;
+    const id = marketId(chainId, version, venue);
+    const detail = details.get(id);
+    const catalogAssets = discovery.details.get(id)?.market.assets ?? [];
+    let activity = indexed
+      ? await activityFor(
+          actionsByAccount.get(account) ?? [],
+          [...(detail?.market.assets ?? []), ...catalogAssets],
+          version,
+        )
+      : [];
     if (!detail) {
       const market = manifest.markets.find(
         (candidate) =>
@@ -218,6 +283,7 @@ export async function loadPortfolio(
           salt,
           'Position market was not discoverable at the current block.',
           chainId,
+          activity,
         ),
       );
       continue;
@@ -229,9 +295,9 @@ export async function loadPortfolio(
         actualVenue,
         accountChainId,
         actualSalt,
+        predictedAccount,
         stateData,
-        actions,
-        executions,
+        hasExecution,
       ] = await Promise.all([
         client.readContract({
           address: account,
@@ -263,71 +329,47 @@ export async function loadPortfolio(
           functionName: 'salt',
           blockNumber: block.number,
         }),
+        indexed
+          ? client.readContract({
+              address: manifest.factory,
+              abi: factoryAbi,
+              functionName: 'predictPosition',
+              args: [owner, version, venue, salt],
+              blockNumber: block.number,
+            })
+          : account,
         readNativePosition(client, detail, account, owner, salt, block.number),
-        actionsByAccount.get(account) ??
-          readLogs(log.blockNumber, block.number, (fromBlock, toBlock) =>
-            client.getLogs({
-              address: account,
-              event: actionEvent,
-              strict: true,
-              fromBlock,
-              toBlock,
-            }),
-          ),
-        readLogs(log.blockNumber, block.number, (fromBlock, toBlock) =>
-          client.getLogs({
-            address: account,
-            event: executedEvent,
-            strict: true,
-            fromBlock,
-            toBlock,
-          }),
-        ),
+        indexed
+          ? indexed.executedAccounts.has(account)
+          : readLogs(createdBlock, block.number, (fromBlock, toBlock) =>
+              client.getLogs({
+                address: account,
+                event: executedEvent,
+                strict: true,
+                fromBlock,
+                toBlock,
+              }),
+            ).then((events) => events.length > 0),
       ]);
       if (
         actualOwner.toLowerCase() !== owner.toLowerCase() ||
         Number(actualVersion) !== version ||
         actualVenue.toLowerCase() !== venue.toLowerCase() ||
         Number(accountChainId) !== chainId ||
-        actualSalt.toLowerCase() !== salt.toLowerCase()
+        actualSalt.toLowerCase() !== salt.toLowerCase() ||
+        predictedAccount.toLowerCase() !== account.toLowerCase()
       )
         throw new Error('Position account immutable binding does not match its creation event.');
-      const actionBlocks = new Map<bigint, number>();
-      for (const event of actions) actionBlocks.set(event.blockNumber, 0);
-      await Promise.all(
-        [...actionBlocks.keys()].map(async (blockNumber) => {
-          const eventBlock = await client.getBlock({ blockNumber });
-          actionBlocks.set(blockNumber, Number(eventBlock.timestamp));
-        }),
-      );
-      const activity: Activity[] = actions.map((event) => ({
-        id: `${chainId}:${event.transactionHash}:${event.logIndex}`,
-        kind:
-          [
-            'Supply',
-            'Withdraw',
-            'Borrow',
-            'Repay',
-            event.args.enabled ? 'Collateral enabled' : 'Collateral disabled',
-            'Risk refreshed',
-          ][Number(event.args.kind)] ?? 'Protocol action',
-        assetSymbol: detail.market.assets.find(
-          (asset) => asset.address.toLowerCase() === String(event.args.token).toLowerCase(),
-        )?.symbol,
-        amount: formatUnits(
-          event.args.amount,
-          detail.market.assets.find(
-            (asset) => asset.address.toLowerCase() === event.args.token.toLowerCase(),
-          )?.decimals ?? 0,
-        ),
-        transactionHash: event.transactionHash,
-        timestamp: new Date((actionBlocks.get(event.blockNumber) ?? 0) * 1000).toISOString(),
-        blockNumber: event.blockNumber.toString(),
-      }));
-      const allAssets = discovery.details.get(detail.market.id)?.market.assets;
+      if (!indexed)
+        activity = await activityFor(
+          actionsByAccount.get(account) ?? (await readActions(position)),
+          detail.market.assets,
+          version,
+        );
       const assets =
-        allAssets?.length && allAssets.every((asset) => asset.id.startsWith(`${detail.market.id}/`))
-          ? allAssets
+        catalogAssets.length &&
+        catalogAssets.every((asset) => asset.id.startsWith(`${detail.market.id}/`))
+          ? catalogAssets
           : detail.market.assets;
       positions.push({
         id: `${chainId}/${account.toLowerCase()}`,
@@ -337,8 +379,9 @@ export async function loadPortfolio(
         market: { ...detail.market, assets },
         salt,
         ...stateData,
+        freshness: { ...stateData.freshness, indexedBlockNumber: observed.indexedBlockNumber },
         activity,
-        status: executions.length > 0 && stateData.status === 'empty' ? 'closed' : stateData.status,
+        status: hasExecution && stateData.status === 'empty' ? 'closed' : stateData.status,
       });
     } catch (error) {
       positions.push(
@@ -353,6 +396,7 @@ export async function loadPortfolio(
               ? error.message
               : 'Native position read failed.',
           chainId,
+          activity,
         ),
       );
     }

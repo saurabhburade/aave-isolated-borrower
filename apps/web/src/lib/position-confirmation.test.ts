@@ -32,6 +32,16 @@ test('waits through unavailable, absent, stale and pre-confirmation state before
     response(null),
     response(position({ freshness: { status: 'stale', observedAt: null, blockNumber: '12' } })),
     response(position({ freshness: { status: 'fresh', observedAt: null, blockNumber: '11' } })),
+    response(
+      position({
+        freshness: {
+          status: 'fresh',
+          observedAt: null,
+          blockNumber: '12',
+          indexedBlockNumber: '11',
+        },
+      }),
+    ),
     response(position({ status: 'unknown' })),
     response(position()),
   ];
