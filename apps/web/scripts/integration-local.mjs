@@ -4,6 +4,7 @@ import { createWalletClient, defineChain, http } from 'viem';
 import { erc20Abi } from '../src/lib/abis.ts';
 import { getMarkets, getPositions, postManage, postPrepare, postQuotes } from '../src/lib/api.ts';
 import { createLocalClient } from '../src/lib/deployment.ts';
+import { confirmsAccountDeployment } from '../src/lib/position-deployment.ts';
 
 const owner = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266',
   rpc = 'http://127.0.0.1:8557';
@@ -29,6 +30,28 @@ async function send(plan) {
   assert.equal(plan.freshness.status, 'fresh', plan.freshness.reason);
   if (!plan.request) assert(plan.riskAfter);
   assert.equal(await client.getChainId(), 31337);
+  if (plan.accountDeployment) {
+    const { to, data } = plan.accountDeployment;
+    const hash = await wallet.sendTransaction({ to, data, value: 0n });
+    const receipt = await client.waitForTransactionReceipt({ hash });
+    assert(
+      confirmsAccountDeployment(receipt, to, owner, plan.account, plan.market, plan.intentSalt),
+    );
+    assert(await client.getBytecode({ address: plan.account, blockNumber: receipt.blockNumber }));
+    const resumed = await postPrepare({
+      request: plan.request,
+      marketId: plan.market.id,
+      owner,
+      salt: plan.intentSalt,
+      deploymentHash: hash,
+      reviewedLimits: {
+        deadline: plan.deadline,
+        minHealthFactor: plan.minHealthFactor,
+        maxBorrowRateRay: plan.maxBorrowRateRay,
+      },
+    });
+    assert.equal(resumed.termsHash, plan.termsHash);
+  }
   for (const a of plan.approvals) {
     const current = await client.readContract({
       address: a.token.address,

@@ -2,10 +2,12 @@
 
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useRef, useState } from 'react';
-import { BaseError } from 'viem';
+import { type Address, BaseError, decodeFunctionResult, type Hex } from 'viem';
 import { useAccount, usePublicClient, useWalletClient } from 'wagmi';
+import { factoryAbi } from '@/lib/abis';
 import type { ReviewPlan } from '@/lib/domain';
 import { waitForPositionConfirmation } from '@/lib/position-confirmation';
+import { assertPositionHasNoDebt, confirmsAccountDeployment } from '@/lib/position-deployment';
 import { walletBalancePrefix } from '@/lib/wallet-balances';
 
 const erc20Abi = [
@@ -32,6 +34,7 @@ const erc20Abi = [
 ] as const;
 type Phase =
   | 'idle'
+  | 'deploying'
   | 'approving'
   | 'preparing'
   | 'signing'
@@ -57,6 +60,15 @@ export type ApprovalTransaction = {
   label: string;
 };
 
+interface CreationProgress {
+  chainId: number;
+  deploymentHash?: Hex;
+  openingHash?: Hex;
+  saveDeployment: (hash?: Hex) => void;
+  saveOpening: (hash?: Hex) => void;
+  onOpened: () => void;
+}
+
 export function useTransactionFlow() {
   const queryClient = useQueryClient();
   const publicClient = usePublicClient();
@@ -74,7 +86,7 @@ export function useTransactionFlow() {
   const execute = useCallback(
     async (
       source: ReviewPlan | ((signal: AbortSignal) => Promise<ReviewPlan>),
-      onConfirmed?: (plan: ReviewPlan) => void,
+      creation?: CreationProgress,
     ) => {
       if (running.current) {
         setError(
@@ -96,6 +108,45 @@ export function useTransactionFlow() {
       try {
         if (!walletClient || !publicClient || !address)
           throw new Error('Connect a wallet on the selected network before signing.');
+        if (creation && chainId !== creation.chainId) throw new WalletNetworkChangedError();
+        const refreshBalances = (marketChainId: number, owner: Address) => {
+          const queryKey = walletBalancePrefix(marketChainId, owner);
+          void queryClient
+            .cancelQueries({ queryKey })
+            .then(() => queryClient.invalidateQueries({ queryKey }))
+            .catch(() => {});
+        };
+        const finishOpening = async (transactionHash: Hex) => {
+          if (!creation) return;
+          if (current === generation.current) {
+            setHash(transactionHash);
+            setPhase('confirming');
+          }
+          let replaced = false;
+          const receipt = await publicClient.waitForTransactionReceipt({
+            hash: transactionHash,
+            confirmations: 1,
+            onReplaced: ({ reason, transaction }) => {
+              replaced = reason !== 'repriced';
+              if (!replaced) {
+                creation.saveOpening(transaction.hash);
+                if (current === generation.current) setHash(transaction.hash);
+              }
+            },
+          });
+          if (receipt.status !== 'success' || replaced) {
+            creation.saveOpening();
+            throw new TransactionRevertedError(
+              'The borrow transaction did not complete. The deployed account can be reused.',
+            );
+          }
+          refreshBalances(creation.chainId, address);
+          creation.onOpened();
+          assertCurrent();
+          setPhase('success');
+          return receipt.transactionHash;
+        };
+        if (creation?.openingHash) return await finishOpening(creation.openingHash);
         setPhase('preparing');
         const preparation = new AbortController();
         stateTracking.current = preparation;
@@ -125,6 +176,108 @@ export function useTransactionFlow() {
           if (liveChain !== plan.market.chainId) throw new WalletNetworkChangedError();
           return liveAddress;
         };
+        if (plan.request) {
+          const deployment = plan.accountDeployment;
+          const accountKey = plan.account.toLowerCase();
+          if (
+            !creation ||
+            !deployment ||
+            plan.transaction.to.toLowerCase() !== accountKey ||
+            plan.approvals.some(({ spender }) => spender.toLowerCase() !== accountKey)
+          )
+            throw new Error('The position has no verified account deployment plan.');
+          const updateDeployment = (changes: Partial<ApprovalTransaction>) => {
+            if (current === generation.current)
+              setApprovalTransactions((rows) =>
+                rows.map((row) => (row.id === 'account-deployment' ? { ...row, ...changes } : row)),
+              );
+          };
+          setPhase('deploying');
+          setApprovalTransactions([
+            {
+              id: 'account-deployment',
+              title: 'Deploy position account',
+              state: 'active',
+              label: creation.deploymentHash ? 'Confirming' : 'Awaiting signature',
+              hash: creation.deploymentHash,
+            },
+          ]);
+          let deploymentHash = creation.deploymentHash;
+          let deploymentReverted = false;
+          try {
+            if (!deploymentHash) {
+              await assertLive();
+              const call = await publicClient.call({
+                account: plan.owner,
+                to: deployment.to,
+                data: deployment.data,
+              });
+              const predicted = decodeFunctionResult({
+                abi: factoryAbi,
+                functionName: 'createPosition',
+                data: call.data ?? '0x',
+              });
+              if (predicted.toLowerCase() !== accountKey)
+                throw new Error('Account deployment does not match the reviewed position.');
+              await assertLive();
+              deploymentHash = await walletClient.sendTransaction({
+                to: deployment.to,
+                data: deployment.data,
+                value: 0n,
+              });
+              creation.saveDeployment(deploymentHash);
+              updateDeployment({ hash: deploymentHash, label: 'Confirming' });
+            }
+            let replaced = false;
+            const receipt = await publicClient.waitForTransactionReceipt({
+              hash: deploymentHash,
+              confirmations: 1,
+              onReplaced: ({ reason, transaction }) => {
+                replaced = reason !== 'repriced';
+                if (!replaced) {
+                  creation.saveDeployment(transaction.hash);
+                  updateDeployment({ hash: transaction.hash });
+                }
+              },
+            });
+            if (receipt.status !== 'success' || replaced) {
+              deploymentReverted = true;
+              creation.saveDeployment();
+              throw new Error('Position account deployment did not complete. Try again.');
+            }
+            assertCurrent();
+            if (
+              !confirmsAccountDeployment(
+                receipt,
+                deployment.to,
+                plan.owner,
+                plan.account,
+                plan.market,
+                plan.intentSalt,
+              )
+            )
+              throw new Error('The deployment receipt does not match the reviewed position.');
+            const code = await publicClient.getBytecode({
+              address: plan.account,
+              blockNumber: receipt.blockNumber,
+            });
+            if (!code || code === '0x')
+              throw new Error('The deployed position account is not visible yet.');
+            if (creation.deploymentHash)
+              await assertPositionHasNoDebt(publicClient, plan.market, plan.account);
+            updateDeployment({ state: 'done', label: 'Completed' });
+          } catch (cause) {
+            updateDeployment(
+              deploymentHash && !deploymentReverted
+                ? { state: 'unknown', label: 'Check status before retrying' }
+                : { state: 'failed', label: 'Failed' },
+            );
+            throw cause;
+          }
+          await assertLive();
+          if (Number(plan.deadline) * 1000 <= Date.now())
+            throw new Error('These terms expired. Confirm again to refresh the review.');
+        }
         let approvalIndex = 0;
         const submitApproval = async (
           approval: ReviewPlan['approvals'][number],
@@ -204,6 +357,10 @@ export function useTransactionFlow() {
           data: plan.transaction.data,
           value: BigInt(plan.transaction.value || '0'),
         });
+        if (creation) {
+          creation.saveOpening(transactionHash);
+          return await finishOpening(transactionHash);
+        }
         if (current === generation.current) {
           setHash(transactionHash);
           setPhase('confirming');
@@ -213,26 +370,14 @@ export function useTransactionFlow() {
           hash: transactionHash,
           confirmations: 1,
         });
-        // Retire confirmed creation intents even when their review was dismissed.
         if (receipt.status === 'success') {
-          const queryKey = walletBalancePrefix(plan.market.chainId, plan.owner);
-          // Refresh balances in the background; a refresh failure cannot undo receipt success.
-          void queryClient
-            .cancelQueries({ queryKey })
-            .then(() => queryClient.invalidateQueries({ queryKey }))
-            .catch(() => {});
-          onConfirmed?.(plan);
+          refreshBalances(plan.market.chainId, plan.owner);
         }
         assertCurrent();
         if (receipt.status !== 'success')
           throw new TransactionRevertedError(
             'The transaction reverted. Your position was not changed.',
           );
-        // Creation is complete when its transaction succeeds; portfolio reads are independent.
-        if (plan.request) {
-          setPhase('success');
-          return transactionHash;
-        }
         setPhase('syncing');
         const tracking = new AbortController();
         stateTracking.current = tracking;

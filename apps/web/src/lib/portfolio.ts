@@ -12,6 +12,7 @@ import { discoverMarkets } from './discovery.ts';
 import type { Activity, Position } from './domain.ts';
 import { positionReserveTokens, readNativePosition } from './native.ts';
 import { getNetwork } from './networks.ts';
+import { isSetupAction } from './position-deployment.ts';
 import { mapRpc } from './rpc-batch.ts';
 import {
   loadIndexedPositions,
@@ -145,12 +146,13 @@ export async function loadPortfolio(
             toBlock,
           }),
         )
-      ).map(({ args, blockNumber }) => ({
+      ).map(({ args, blockNumber, transactionHash }) => ({
         account: args.account,
         version: args.version as 3 | 4,
         venue: args.venue,
         salt: args.salt,
         createdBlock: blockNumber,
+        createdTransaction: transactionHash,
       }));
   const observed = {
     observedAt: new Date().toISOString(),
@@ -220,12 +222,23 @@ export async function loadPortfolio(
   );
   const details = new Map(inventories.flatMap((inventory) => [...inventory.details]));
   const timestamps = new Map<bigint, Promise<string | undefined>>();
+  const isDeployment = (position: PositionIdentity, action: PositionAction) =>
+    action.transactionHash.toLowerCase() === position.createdTransaction.toLowerCase() &&
+    isSetupAction(position.version, action);
   const activityFor = async (
     actions: PositionAction[],
     assets: Position['market']['assets'],
-    version: PositionIdentity['version'],
-  ): Promise<Activity[]> =>
-    mapRpc(actions, async (event) => {
+    position: PositionIdentity,
+  ): Promise<Activity[]> => {
+    const initialActions = actions.filter(
+      (action) =>
+        action.transactionHash.toLowerCase() === position.createdTransaction.toLowerCase(),
+    );
+    const setupAction =
+      initialActions.length === 1 && isDeployment(position, initialActions[0])
+        ? initialActions[0]
+        : undefined;
+    return mapRpc(actions, async (event) => {
       let timestamp = timestamps.get(event.blockNumber);
       if (!timestamp) {
         timestamp = client
@@ -237,19 +250,21 @@ export async function loadPortfolio(
       const asset = assets.find(
         (asset) =>
           asset.address.toLowerCase() === event.token.toLowerCase() &&
-          (version === 3 || asset.reserveId === event.reserveId.toString()),
+          (position.version === 3 || asset.reserveId === event.reserveId.toString()),
       );
       return {
         id: `${chainId}:${event.transactionHash}:${event.logIndex}`,
         kind:
-          [
-            'Supply',
-            'Withdraw',
-            'Borrow',
-            'Repay',
-            event.enabled ? 'Collateral enabled' : 'Collateral disabled',
-            'Risk refreshed',
-          ][event.kind] ?? 'Protocol action',
+          event === setupAction
+            ? 'Account deployed'
+            : ([
+                'Supply',
+                'Withdraw',
+                'Borrow',
+                'Repay',
+                event.enabled ? 'Collateral enabled' : 'Collateral disabled',
+                'Risk refreshed',
+              ][event.kind] ?? 'Protocol action'),
         assetSymbol: asset?.symbol,
         amount: asset && event.kind < 4 ? formatUnits(event.amount, asset.decimals) : undefined,
         transactionHash: event.transactionHash,
@@ -257,18 +272,16 @@ export async function loadPortfolio(
         blockNumber: event.blockNumber.toString(),
       };
     });
+  };
   const positions: Position[] = [];
   for (const position of created) {
     const { account, venue, version, salt, createdBlock } = position;
     const id = marketId(chainId, version, venue);
     const detail = details.get(id);
     const catalogAssets = discovery.details.get(id)?.market.assets ?? [];
+    let actions = actionsByAccount.get(account) ?? [];
     let activity = indexed
-      ? await activityFor(
-          actionsByAccount.get(account) ?? [],
-          [...(detail?.market.assets ?? []), ...catalogAssets],
-          version,
-        )
+      ? await activityFor(actions, [...(detail?.market.assets ?? []), ...catalogAssets], position)
       : [];
     if (!detail) {
       const market = manifest.markets.find(
@@ -360,12 +373,10 @@ export async function loadPortfolio(
         predictedAccount.toLowerCase() !== account.toLowerCase()
       )
         throw new Error('Position account immutable binding does not match its creation event.');
-      if (!indexed)
-        activity = await activityFor(
-          actionsByAccount.get(account) ?? (await readActions(position)),
-          detail.market.assets,
-          version,
-        );
+      if (!indexed) {
+        actions = actionsByAccount.get(account) ?? (await readActions(position));
+        activity = await activityFor(actions, detail.market.assets, position);
+      }
       const assets =
         catalogAssets.length &&
         catalogAssets.every((asset) => asset.id.startsWith(`${detail.market.id}/`))
@@ -381,7 +392,12 @@ export async function loadPortfolio(
         ...stateData,
         freshness: { ...stateData.freshness, indexedBlockNumber: observed.indexedBlockNumber },
         activity,
-        status: hasExecution && stateData.status === 'empty' ? 'closed' : stateData.status,
+        status:
+          hasExecution &&
+          stateData.status === 'empty' &&
+          !(actions.length === 1 && isDeployment(position, actions[0]))
+            ? 'closed'
+            : stateData.status,
       });
     } catch (error) {
       positions.push(

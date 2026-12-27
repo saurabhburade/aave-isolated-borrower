@@ -134,6 +134,7 @@ export interface ReviewPlan {
   market: Market;
   request?: BorrowRequest;
   managementActions?: ManagementAction[];
+  accountDeployment?: TransactionCall;
   approvals: Approval[];
   transaction: TransactionCall;
   riskBefore: RiskMetrics | null;

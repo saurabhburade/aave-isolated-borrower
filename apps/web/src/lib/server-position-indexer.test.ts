@@ -55,6 +55,7 @@ test('Envio filters by chain and owner and reads paginated activity at full prec
                     version: 3,
                     salt: hash,
                     createdBlock: startBlock,
+                    createdTransaction: hash,
                     executions: [{ id: 'execution' }],
                   },
                 ]

@@ -6,6 +6,7 @@ import { TransactionStatus, type TransactionStep } from './transaction-status';
 
 const phases: Record<string, { title: string; label: string; state: TransactionStep['state'] }> = {
   preparing: { title: 'Opening wallet', label: 'Connecting', state: 'active' },
+  deploying: { title: 'Deploy position account', label: 'Confirming', state: 'active' },
   approving: { title: 'Token approval', label: 'Approving', state: 'active' },
   signing: { title: 'Confirm in wallet', label: 'Awaiting signature', state: 'active' },
   confirming: { title: 'Transaction', label: 'Confirming', state: 'active' },
@@ -53,7 +54,8 @@ export function AaveTransactionStatus({
       (transaction) => transaction.state === 'failed' || transaction.state === 'unknown',
     );
   const steps: TransactionStep[] = [...approvalTransactions];
-  if (!approvalStopped && (phase !== 'approving' || !steps.length)) steps.push(step);
+  if (!approvalStopped && (!['approving', 'deploying'].includes(phase) || !steps.length))
+    steps.push(step);
   return (
     <TransactionStatus
       label="Position transaction progress"

@@ -1,20 +1,12 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
-const {
-  concatHex,
-  decodeFunctionData,
-  encodeAbiParameters,
-  encodeFunctionResult,
-  getContractAddress,
-  keccak256,
-  maxUint256,
-  parseAbi,
-  parseAbiParameters,
-} = require('viem');
+const { decodeFunctionData, encodeFunctionResult, parseAbi } = require('viem');
+const { setupReceiptLogs } = require('./account-deployment-fixture.cjs');
+const { accountAbi, erc20Abi, factoryAbi } = require('../src/lib/abis.ts');
+const { predictPositionAddress } = require('../src/lib/creation-plan.ts');
 const base = process.env.APP_URL || 'http://127.0.0.1:3210';
 const owner = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
-const key = `aave-position:intent:31337:${owner}`;
-const consumed = `0x${'ab'.repeat(32)}`;
+const key = `aave-position:intent:31337:${owner}:local-v3`;
 const weth = {
   id: '31337/0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2',
   address: '0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2',
@@ -60,36 +52,11 @@ const catalog = {
     liquidationThreshold: '0.84',
   })),
 };
-const factoryAbi = parseAbi([
-  'function createPosition(uint8 version,address venue,bytes32 salt,(address token,uint256 amount)[] funding,(uint8 kind,address token,uint256 reserveId,uint256 amount,bool enabled)[] actions,(uint256 deadline,uint256 minHealthFactor,uint256 maxBorrowRateRay) limits) returns (address)',
-]);
 const multicallAbi = parseAbi([
   'function aggregate3((address target,bool allowFailure,bytes callData)[] calls) payable returns ((bool success,bytes returnData)[] returnData)',
 ]);
-const accounts = new Set();
-function accountFor(salt) {
-  const deploymentSalt = keccak256(
-    encodeAbiParameters(parseAbiParameters('uint256,address,uint8,address,bytes32'), [
-      31337n,
-      owner,
-      3,
-      venue,
-      salt,
-    ]),
-  );
-  const constructorArgs = encodeAbiParameters(parseAbiParameters('address,uint8,address,bytes32'), [
-    owner,
-    3,
-    venue,
-    salt,
-  ]);
-  return getContractAddress({
-    opcode: 'CREATE2',
-    from: deployment.factory,
-    salt: deploymentSalt,
-    bytecode: concatHex([deployment.accountCreationCode, constructorArgs]),
-  });
-}
+const accountFor = (salt) => predictPositionAddress(deployment, market, owner, salt);
+const transactionHash = (n) => `0x${String(n).padStart(64, '0')}`;
 let browser;
 let page;
 (async () => {
@@ -103,8 +70,7 @@ let page;
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(
-    ({ owner, key, consumed }) => {
-      if (!sessionStorage.getItem(key)) sessionStorage.setItem(key, consumed);
+    ({ owner }) => {
       window.intentTestSends = 0;
       window.intentTransactions = [];
       window.ethereum = {
@@ -135,61 +101,87 @@ let page;
         },
       };
     },
-    { owner, key, consumed },
+    { owner },
   );
   let prepareRequests = 0;
   let quoteRequests = 0;
   let marketRequests = 0;
-  let preflightCalls = 0;
-  let bytecodeReads = 0;
+  let setupSalt;
+  let deployed = false;
+  let approveReceipt = false;
   let positionReads = 0;
+  let releaseDeployment;
+  const deploymentGate = new Promise((resolve) => {
+    releaseDeployment = resolve;
+  });
   const rpc = async (route) => {
     const payload = route.request().postDataJSON();
     const calls = Array.isArray(payload) ? payload : [payload];
-    const results = calls.map((call) => {
-      let result = '0x1';
-      if (call.method === 'eth_chainId') result = '0x7a69';
-      if (call.method === 'eth_getCode') {
-        bytecodeReads++;
-        result = '0x';
-      }
-      if (call.method === 'eth_getTransactionReceipt')
-        result = {
-          transactionHash: call.params[0],
-          blockHash: `0x${'b'.repeat(64)}`,
-          blockNumber: '0x1',
-          transactionIndex: '0x0',
-          from: owner,
-          to: deployment.factory,
-          cumulativeGasUsed: '0x5208',
-          gasUsed: '0x5208',
-          effectiveGasPrice: '0x1',
-          contractAddress: null,
-          logs: [],
-          logsBloom: `0x${'0'.repeat(512)}`,
-          status: BigInt(call.params[0]) === 3n ? '0x0' : '0x1',
-          type: '0x2',
-        };
-      if (call.method === 'eth_call') {
-        const target = call.params[0].to?.toLowerCase();
-        if ([venue.toLowerCase(), deployment.factory].includes(target)) preflightCalls++;
-        const value = (data) =>
-          '0x' +
-          (data.startsWith('0x70a08231') ? 999n * 10n ** 18n : maxUint256)
-            .toString(16)
-            .padStart(64, '0');
-        result = value(call.params[0].data);
-        if (call.params[0].data.startsWith('0x82ad56cb')) {
-          const { args } = decodeFunctionData({ abi: multicallAbi, data: call.params[0].data });
-          result = encodeFunctionResult({
-            abi: multicallAbi,
-            functionName: 'aggregate3',
-            result: args[0].map((item) => ({ success: true, returnData: value(item.callData) })),
-          });
+    const results = await Promise.all(
+      calls.map(async (call) => {
+        let result = '0x1';
+        if (call.method === 'eth_chainId') result = '0x7a69';
+        if (call.method === 'eth_getCode') {
+          assert(deployed, 'the account is checked after confirmation');
+          assert.equal(call.params[0].toLowerCase(), accountFor(setupSalt).toLowerCase());
+          result = '0x6001';
         }
-      }
-      return { jsonrpc: '2.0', id: call.id, result };
-    });
+        if (call.method === 'eth_getTransactionReceipt') {
+          const hash = call.params[0];
+          let logs = [];
+          if (hash === transactionHash(1)) {
+            await deploymentGate;
+            logs = setupReceiptLogs(hash, deployment, market, owner, setupSalt, weth.address);
+            deployed = true;
+          } else if (hash === transactionHash(3)) approveReceipt = true;
+          else assert([transactionHash(4), transactionHash(5)].includes(hash));
+          result = {
+            transactionHash: hash,
+            blockHash: `0x${'b'.repeat(64)}`,
+            blockNumber: '0x1',
+            transactionIndex: '0x0',
+            from: owner,
+            to: deployment.factory,
+            cumulativeGasUsed: '0x5208',
+            gasUsed: '0x5208',
+            effectiveGasPrice: '0x1',
+            contractAddress: null,
+            logs,
+            logsBloom: `0x${'0'.repeat(512)}`,
+            status: hash === transactionHash(4) ? '0x0' : '0x1',
+            type: '0x2',
+          };
+        }
+        if (call.method === 'eth_call') {
+          const { to, data } = call.params[0];
+          const value = (callData) => {
+            if (callData.startsWith('0xbf92857c')) return `0x${'0'.repeat(64 * 6)}`;
+            if (callData.startsWith('0xdd62ed3e')) {
+              assert(deployed, 'allowance is only queried after setup');
+              return `0x${(approveReceipt ? 10n ** 18n : 0n).toString(16).padStart(64, '0')}`;
+            }
+            return `0x${(999n * 10n ** 18n).toString(16).padStart(64, '0')}`;
+          };
+          if (to.toLowerCase() === deployment.factory) {
+            assert(!deployed, 'resuming must not simulate or submit another deployment');
+            setupSalt = decodeFunctionData({ abi: factoryAbi, data }).args[2];
+            result = encodeFunctionResult({
+              abi: factoryAbi,
+              functionName: 'createPosition',
+              result: accountFor(setupSalt),
+            });
+          } else if (data.startsWith('0x82ad56cb')) {
+            const { args } = decodeFunctionData({ abi: multicallAbi, data });
+            result = encodeFunctionResult({
+              abi: multicallAbi,
+              functionName: 'aggregate3',
+              result: args[0].map((item) => ({ success: true, returnData: value(item.callData) })),
+            });
+          } else result = value(data);
+        }
+        return { jsonrpc: '2.0', id: call.id, result };
+      }),
+    );
     await route.fulfill({ json: Array.isArray(payload) ? results : results[0] });
   };
   await page.route('http://127.0.0.1:8557/**', rpc);
@@ -257,103 +249,115 @@ let page;
   const open = page.getByRole('button', { name: 'Review position', exact: true });
   const review = page.getByRole('dialog', { name: 'Review position' });
   await open.click();
-  const approve = review.getByRole('button', { name: 'Confirm', exact: true });
-  await approve.waitFor();
-  const initial = await page.evaluate((key) => sessionStorage.getItem(key), key);
-  assert.notEqual(
-    initial,
-    consumed,
-    'a new review retires a potentially consumed saved salt without a chain read',
-  );
+  const confirm = review.getByRole('button', { name: 'Confirm', exact: true });
+  await confirm.waitFor();
+  const getIntent = () => page.evaluate((key) => JSON.parse(sessionStorage.getItem(key)), key);
+  const initial = await getIntent();
   const beforeMarkets = marketRequests;
-  await approve.click();
-  await page.waitForFunction(() => window.intentTestSends === 1, null, { timeout: 3000 });
+  await confirm.click();
+  await page.waitForFunction(() => window.intentTestSends === 1);
   assert.equal(marketRequests, beforeMarkets, 'Confirm reuses the loaded market');
-  assert.equal(prepareRequests, 0);
-  assert.equal(quoteRequests, 0);
-  const tx = await page.evaluate(() => window.intentTransactions[0]);
-  assert.equal(tx.to.toLowerCase(), deployment.factory);
-  const decoded = decodeFunctionData({ abi: factoryAbi, data: tx.data });
-  assert.equal(decoded.args[2], initial);
-  assert.equal(
-    decoded.args[5].maxBorrowRateRay,
-    nativeBorrowRate + nativeBorrowRate / 20n + 1n,
-    'signing uses the same fork rate loaded in the market table',
-  );
+  const transaction = (index) => page.evaluate((i) => window.intentTransactions[i], index);
+  const setup = await transaction(0);
+  assert.equal(setup.to.toLowerCase(), deployment.factory);
+  const decoded = decodeFunctionData({ abi: factoryAbi, data: setup.data });
+  assert.equal(decoded.args[2], initial.salt);
+  assert.deepEqual(decoded.args[3], []);
   assert.deepEqual(
     decoded.args[4].map((action) => action.kind),
-    [0, 4, 2],
+    [4],
   );
-  accounts.add(accountFor(initial).toLowerCase());
-  await review.getByRole('region', { name: 'Position transaction progress' }).waitFor();
+  const deploymentReceiptRequested = page.waitForRequest(
+    (request) =>
+      request.url().startsWith('http://127.0.0.1:8557') &&
+      request.postData()?.includes('eth_getTransactionReceipt'),
+  );
+  await page.evaluate(() => window.finishIntentWallet());
+  const progress = review.getByRole('region', { name: 'Position transaction progress' });
+  await progress
+    .locator('.morphing-text-content')
+    .filter({ hasText: /^Deploy position account$/ })
+    .waitFor();
+  await progress
+    .locator('.morphing-text-content')
+    .filter({ hasText: /^Confirming$/ })
+    .waitFor();
+  await deploymentReceiptRequested;
+  assert.equal(await page.evaluate(() => window.intentTestSends), 1);
+  assert.equal((await getIntent()).deploymentHash, transactionHash(1));
+  assert.equal(await review.getByText('WETH approval', { exact: true }).count(), 0);
+
+  releaseDeployment();
+  await page.waitForFunction(() => window.intentTestSends === 2);
+  const verifyApproval = async (index) => {
+    const approval = await transaction(index);
+    assert.equal(approval.to.toLowerCase(), weth.address.toLowerCase());
+    const { functionName, args } = decodeFunctionData({ abi: erc20Abi, data: approval.data });
+    assert.equal(functionName, 'approve');
+    assert.equal(args[0], accountFor(initial.salt));
+    assert.equal(args[1], 10n ** 18n);
+  };
+  await verifyApproval(1);
   await page.evaluate(() => window.rejectIntentWallet());
   await review
     .getByRole('alert')
     .filter({ hasText: /reject/i })
     .waitFor();
+  await review.locator('[data-slot=dialog-close]').click();
+  await open.click();
+  await confirm.click();
+  await page.waitForFunction(() => window.intentTestSends === 3);
   assert.equal(
-    await page.evaluate((key) => sessionStorage.getItem(key), key),
-    initial,
-    'wallet rejection preserves the reviewed account',
+    (await getIntent()).salt,
+    initial.salt,
+    'approval retry reuses the installed account',
   );
-  await review.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await page.waitForFunction(() => window.intentTestSends === 2);
+  await verifyApproval(2);
+  await page.evaluate(() => window.finishIntentWallet());
+  await page.waitForFunction(() => window.intentTestSends === 4);
+  const borrow = await transaction(3);
+  assert.equal(borrow.to.toLowerCase(), accountFor(initial.salt).toLowerCase());
+  const execute = decodeFunctionData({ abi: accountAbi, data: borrow.data });
+  assert.equal(execute.functionName, 'execute');
+  assert.deepEqual(
+    execute.args[1].map((action) => action[0]),
+    [0, 4, 2],
+  );
+  assert.equal(execute.args[2][2], nativeBorrowRate + nativeBorrowRate / 20n + 1n);
+  await page.evaluate(() => window.finishIntentWallet());
+  await review
+    .getByRole('alert')
+    .getByText(/borrow transaction did not complete/)
+    .waitFor();
+  assert.deepEqual(await getIntent(), { salt: initial.salt, deploymentHash: transactionHash(1) });
+  await review.locator('[data-slot=dialog-close]').click();
+  await open.click();
+  await confirm.click();
+  await page.waitForFunction(() => window.intentTestSends === 5);
+  assert.equal((await transaction(4)).to.toLowerCase(), borrow.to.toLowerCase());
   await page.evaluate(() => window.finishIntentWallet());
   await review
     .locator('.morphing-text-content')
     .filter({ hasText: /^Position created\.$/ })
-    .waitFor({ timeout: 3000 });
-  await review
-    .locator('.morphing-text-content')
-    .filter({ hasText: /^Completed$/ })
     .waitFor();
-  assert.equal(
-    await review.locator('.execution-step-hash').getAttribute('href'),
-    `https://etherscan.io/tx/0x${'2'.padStart(64, '0')}`,
-  );
-  assert.equal(positionReads, 0, 'successful creation must not fetch position state');
   await review.getByRole('link', { name: 'View positions', exact: true }).waitFor();
-  await page.waitForFunction(({ key, initial }) => sessionStorage.getItem(key) !== initial, {
-    key,
-    initial,
-  });
-  await review.locator('[data-slot=dialog-close]').click();
-  await open.click();
-  const second = await page.evaluate((key) => sessionStorage.getItem(key), key);
-  assert.notEqual(second, initial);
-  assert(!accounts.has(accountFor(second).toLowerCase()));
-  await review.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await page.waitForFunction(() => window.intentTestSends === 3);
-  await page.evaluate(() => window.finishIntentWallet());
-  await review
-    .getByRole('alert')
-    .getByText(/The transaction reverted/)
-    .waitFor();
-  assert.equal(await review.getByText('Status unknown', { exact: true }).count(), 0);
-  assert.equal(
-    await page.evaluate((key) => sessionStorage.getItem(key), key),
-    second,
-    'reverted receipts preserve their intent',
+  await page.waitForFunction(
+    ({ key, salt }) => JSON.parse(sessionStorage.getItem(key)).salt !== salt,
+    {
+      key,
+      salt: initial.salt,
+    },
   );
-  await review.locator('[data-slot=dialog-close]').click();
-  await open.click();
-  const third = await page.evaluate((key) => sessionStorage.getItem(key), key);
-  await review.getByRole('button', { name: 'Confirm', exact: true }).click();
-  await page.waitForFunction(() => window.intentTestSends === 4);
-  await review.locator('[data-slot=dialog-close]').click();
-  await page.evaluate(() => window.finishIntentWallet());
-  await page.waitForFunction(({ key, third }) => sessionStorage.getItem(key) !== third, {
-    key,
-    third,
-  });
+  assert.match(
+    await review.locator('.execution-step-hash').last().getAttribute('href'),
+    new RegExp(transactionHash(5)),
+  );
   assert.equal(prepareRequests, 0);
   assert.equal(quoteRequests, 0);
-  assert.equal(preflightCalls, 0);
-  assert.equal(bytecodeReads, 0);
   assert.equal(positionReads, 0);
   assert.deepEqual(errors, []);
   console.log(
-    'PASS: creation shows success and transaction hash from the receipt without position API reads; rejection, revert, unique accounts, and dismissed receipt tracking work. No transactions broadcast.',
+    'PASS: deployment confirms before approval, approval rejection and borrow revert reuse the account, and borrowing completes from its receipt. No transactions broadcast.',
   );
 })()
   .catch(async (error) => {

@@ -96,7 +96,6 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
   const [preferredMarket, setPreferredMarket] = useState<{ id: string; key: string } | null>(null);
   const [picker, setPicker] = useState<'debt' | number | null>(null);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const { salt, reset: resetIntent } = useCreationIntent(chainId, address);
   const quoteRequest =
     collaterals.length && debtAssetId
       ? ({
@@ -147,6 +146,13 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
           (market) => comparisonBorrowApy(market, debtAsset, indexedRates.rates) !== null,
         )?.id ?? null);
   const selectedMarket = shownMarkets.find((market) => market.id === selectedMarketId);
+  const {
+    intent,
+    reset: resetIntent,
+    update: updateIntent,
+  } = useCreationIntent(chainId, address, selectedMarket?.executionMarketId);
+  const salt = intent?.salt;
+  const pendingOpening = Boolean(intent?.openingHash);
   const deploymentReady =
     chainId === LOCAL_CHAIN_ID ? Boolean(creationDeployment) : freshness.status === 'fresh';
   const executionRequest = bindBorrowRequest(
@@ -220,14 +226,12 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
     );
   };
   const openReview = () => {
-    if (healthFactorTooLow) return;
-    // A new review gets a fresh address; rejected signatures retry this same intent.
-    if (salt) resetIntent(salt);
+    if (healthFactorTooLow && !pendingOpening) return;
     setPlan(null);
     setReviewOpen(true);
   };
   const execute = () => {
-    if (healthFactorTooLow) return;
+    if (!intent || (healthFactorTooLow && !pendingOpening)) return;
     void execution
       .execute(
         async (signal) => {
@@ -256,15 +260,28 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
                 freshness,
               })
             : await preparePosition(
-                { request, marketId: selectedMarket.executionMarketId, owner: address, salt },
+                {
+                  request,
+                  marketId: selectedMarket.executionMarketId,
+                  owner: address,
+                  salt,
+                  deploymentHash: intent.deploymentHash,
+                },
                 signal,
               );
           setPlan(nextPlan);
           return nextPlan;
         },
-        (confirmed) => {
-          resetIntent(confirmed.intentSalt);
-          refreshMarkets();
+        {
+          chainId,
+          deploymentHash: intent.deploymentHash,
+          openingHash: intent.openingHash,
+          saveDeployment: (deploymentHash) => updateIntent(intent.salt, { deploymentHash }),
+          saveOpening: (openingHash) => updateIntent(intent.salt, { openingHash }),
+          onOpened: () => {
+            resetIntent(intent.salt);
+            refreshMarkets();
+          },
         },
       )
       .catch(() => {});
@@ -421,14 +438,15 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
                 aria-describedby={healthFactorTooLow ? 'borrow-health-factor-error' : undefined}
                 onClick={() => (address ? openReview() : openConnectModal?.())}
                 disabled={
-                  healthFactorTooLow ||
-                  Boolean(
-                    address &&
-                      (exceedsWalletBalance ||
-                        !validRequest ||
-                        !selectedMarket?.executionMarketId ||
-                        !salt),
-                  )
+                  !pendingOpening &&
+                  (healthFactorTooLow ||
+                    Boolean(
+                      address &&
+                        (exceedsWalletBalance ||
+                          !validRequest ||
+                          !selectedMarket?.executionMarketId ||
+                          !salt),
+                    ))
                 }
               >
                 {address ? 'Review position' : 'Connect wallet'}
@@ -553,11 +571,13 @@ export function BorrowWorkspace({ chainId }: { chainId: number }) {
         plan={plan}
         estimatedApr={estimatedApr}
         estimatedRisk={estimatedRisk}
+        deploymentPending={!intent?.deploymentHash}
         canExecute={
-          validRequest &&
-          !exceedsWalletBalance &&
-          !healthFactorTooLow &&
-          Boolean(selectedMarket?.executionMarketId && address && salt && deploymentReady)
+          pendingOpening ||
+          (validRequest &&
+            !exceedsWalletBalance &&
+            !healthFactorTooLow &&
+            Boolean(selectedMarket?.executionMarketId && address && salt && deploymentReady))
         }
         onExecute={execute}
         networkMismatch={execution.networkMismatch}

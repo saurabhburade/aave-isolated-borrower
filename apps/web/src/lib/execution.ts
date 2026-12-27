@@ -21,10 +21,12 @@ import type {
   RiskMetrics,
 } from './domain.ts';
 import { nativeExecutionFailure } from './native-errors.ts';
+import { assertPositionHasNoDebt, confirmsAccountDeployment } from './position-deployment.ts';
 import {
   ACTION,
   buildResolvedCreationBatch,
   buildResolvedManagementBatch,
+  creationTransactions,
   DEFAULT_MIN_HEALTH_FACTOR,
   encodeCreatePosition,
   encodeExecute,
@@ -653,6 +655,7 @@ export async function buildReviewPlan(
   detail: MarketDiscovery,
   quote?: MarketQuote,
   reviewedLimits?: unknown,
+  deploymentHash?: Hex,
 ): Promise<ReviewPlan> {
   const owner = localAddress(ownerValue, 'owner');
   const salt = assertSalt(saltValue);
@@ -697,22 +700,31 @@ export async function buildReviewPlan(
   const batch = buildCreateBatch(detail, request, minHealthFactor, deadline, maxBorrowRateRay);
   const account = await accountAddress(client, factory, owner, detail.market, salt);
   const code = await client.getBytecode({ address: account });
-  if (code && code !== '0x')
-    throw Object.assign(new Error('Position already exists. Start a new position.'), {
-      code: 'position_exists',
-    });
+  if (code && code !== '0x') {
+    if (
+      !deploymentHash ||
+      !confirmsAccountDeployment(
+        await client.getTransactionReceipt({ hash: deploymentHash }),
+        factory,
+        owner,
+        account,
+        detail.market,
+        salt,
+      )
+    )
+      throw Object.assign(new Error('Position already exists. Start a new position.'), {
+        code: 'position_exists',
+      });
+    await assertPositionHasNoDebt(client, detail.market, account);
+  }
   const reason = await fundingReason(client, owner, batch.funding, detail);
   if (reason) throw new Error(reason);
   const approvals = await approvalPlan(client, owner, account, detail, request);
-  const transaction = {
-    to: factory,
-    data: encodeCreatePosition(factory, detail.market, salt, batch),
-    value: '0',
-  };
+  const transactions = creationTransactions(factory, detail.market, salt, account, batch);
   const termsHash = keccak256(
     encodePacked(
       ['bytes32', 'address', 'address', 'uint8', 'bytes'],
-      [salt, owner, account, detail.market.version, transaction.data],
+      [salt, owner, account, detail.market.version, transactions.transaction.data],
     ),
   );
   const movements: ReviewPlan['movements'] = request.collaterals.map((input) => ({
@@ -734,7 +746,7 @@ export async function buildReviewPlan(
     estimatedBorrowApr: quote.borrowApr ?? undefined,
     request,
     approvals,
-    transaction,
+    ...transactions,
     riskBefore: null,
     riskAfter: null,
     minHealthFactor: batch.limits.minHealthFactor.toString(),

@@ -5,6 +5,7 @@ import type { Asset, BorrowRequest, Market, ReviewPlan, RiskMetrics } from '@/li
 import { formatAmount, getHealthFactorColor } from '@/lib/utils';
 import { AaveTransactionStatus } from './aave-transaction-status';
 import { ConfirmationDialog } from './confirmation-dialog';
+import { InlineNotice } from './inline-notice';
 import { ProtocolMark } from './protocol-mark';
 import { TokenMark } from './token-mark';
 
@@ -25,6 +26,7 @@ export function ReviewDialog({
   executeError,
   txHash,
   approvalTransactions,
+  deploymentPending,
 }: {
   open: boolean;
   onClose: () => void;
@@ -42,10 +44,11 @@ export function ReviewDialog({
   executeError: string | null;
   txHash: string | null;
   approvalTransactions?: readonly ApprovalTransaction[];
+  deploymentPending: boolean;
 }) {
   const pendingNative = executePhase === 'pending-native';
   const unknown = executePhase === 'error' && Boolean(txHash);
-  const busy = ['approving', 'preparing', 'signing', 'confirming', 'syncing'].includes(
+  const busy = ['deploying', 'approving', 'preparing', 'signing', 'confirming', 'syncing'].includes(
     executePhase,
   );
   const debtMovement = plan?.movements.find(
@@ -90,16 +93,26 @@ export function ReviewDialog({
       actionDisabled={!canExecute}
       onConfirm={onExecute}
       successAction={
-        plan ? { label: 'View positions', href: `/${plan.market.chainId}/positions` } : undefined
+        plan || executePhase === 'success'
+          ? { label: 'View positions', href: `/${request.chainId}/positions` }
+          : undefined
       }
       status={
-        <AaveTransactionStatus
-          chainId={request.chainId}
-          phase={executePhase}
-          error={executeError}
-          hash={txHash}
-          approvalTransactions={approvalTransactions}
-        />
+        <>
+          {deploymentPending && executePhase === 'idle' ? (
+            <InlineNotice>
+              Deploying the position account requires a separate transaction and gas fee. Token
+              approvals follow after it confirms.
+            </InlineNotice>
+          ) : null}
+          <AaveTransactionStatus
+            chainId={request.chainId}
+            phase={executePhase}
+            error={executeError}
+            hash={txHash}
+            approvalTransactions={approvalTransactions}
+          />
+        </>
       }
     >
       <div className="review-hero">

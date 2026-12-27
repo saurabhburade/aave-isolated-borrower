@@ -19,8 +19,8 @@ import type {
 import type { ComparisonMarket } from './market-catalog.ts';
 import {
   buildResolvedCreationBatch,
+  creationTransactions,
   DEFAULT_MIN_HEALTH_FACTOR,
-  encodeCreatePosition,
 } from './transaction-batch.ts';
 
 export function predictPositionAddress(
@@ -131,11 +131,11 @@ export function buildSelectedMarketPlan({
     maxBorrowRateRay: rate + rate / 20n + 1n,
   });
   const account = predictPositionAddress(deployment, market, owner, salt);
-  const data = encodeCreatePosition(deployment.factory, market, salt, batch);
+  const transactions = creationTransactions(deployment.factory, market, salt, account, batch);
   const termsHash = keccak256(
     encodePacked(
       ['bytes32', 'address', 'address', 'uint8', 'bytes'],
-      [salt, owner, account, market.version, data],
+      [salt, owner, account, market.version, transactions.transaction.data],
     ),
   );
   const assets = [...collaterals.map((row) => row.asset), debt.asset];
@@ -152,7 +152,7 @@ export function buildSelectedMarketPlan({
       spender: account,
       amount: batch.funding[index].amount.toString(),
     })),
-    transaction: { to: deployment.factory, data, value: '0' },
+    ...transactions,
     riskBefore: null,
     riskAfter: null,
     minHealthFactor: batch.limits.minHealthFactor.toString(),

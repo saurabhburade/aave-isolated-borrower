@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeFunctionData, encodeErrorResult, type PublicClient, parseAbi } from 'viem';
-import { factoryAbi } from './abis.ts';
+import { accountAbi, factoryAbi } from './abis.ts';
 import type { Discovery, MarketDiscovery } from './discovery.ts';
 import { buildReviewPlan, quoteDiscovery } from './execution.ts';
 
@@ -183,12 +183,19 @@ for (const version of [3, 4] as const) {
     assert.equal(plan.simulatedAtBlock, undefined);
     assert.equal(plan.approvals[0].spender, plan.account);
     assert.equal(plan.approvals[0].amount, (10n ** 18n).toString());
-    const decoded = decodeFunctionData({ abi: factoryAbi, data: plan.transaction.data });
-    assert.equal(decoded.functionName, 'createPosition');
-    const limits = decoded.args[5];
-    assert.equal(limits.minHealthFactor, 1_050_000_000_000_000_000n);
+    assert.equal(plan.accountDeployment?.to, factory);
+    const setup = decodeFunctionData({ abi: factoryAbi, data: plan.accountDeployment!.data });
+    assert.equal(setup.functionName, 'createPosition');
+    assert.deepEqual(setup.args[3], []);
+    assert.equal(setup.args[4].length, 1);
+    assert.equal(setup.args[4][0].kind, version === 4 ? 5 : 4);
+    assert.equal(setup.args[4][0].amount, 0n);
+    const decoded = decodeFunctionData({ abi: accountAbi, data: plan.transaction.data });
+    assert.equal(decoded.functionName, 'execute');
+    const [, minHealthFactor, maxBorrowRateRay] = decoded.args[2];
+    assert.equal(minHealthFactor, 1_050_000_000_000_000_000n);
     assert.equal(
-      limits.maxBorrowRateRay,
+      maxBorrowRateRay,
       version === 4 ? 52_500_000_000_000_000_000_000_000n : 42_000_000_000_000_000_000_000_000n,
     );
     const refreshed = await buildReviewPlan(

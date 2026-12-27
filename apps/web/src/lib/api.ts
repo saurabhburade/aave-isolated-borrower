@@ -149,6 +149,7 @@ export async function postPrepare(body: unknown) {
     detail,
     quote,
     input.reviewedLimits,
+    input.deploymentHash === undefined ? undefined : assertSalt(input.deploymentHash),
   );
 }
 

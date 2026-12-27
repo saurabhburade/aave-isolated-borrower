@@ -7,6 +7,7 @@ export interface PositionIdentity {
   venue: Address;
   salt: Hex;
   createdBlock: bigint;
+  createdTransaction: Hex;
 }
 
 export interface PositionAction {
@@ -50,7 +51,7 @@ const positionsQuery = `query IndexedPositions($chainId: Int!, $owner: String!, 
     where: {chainId: {_eq: $chainId}, owner: {_eq: $owner}}
     order_by: [{createdBlock: asc}, {id: asc}]
     limit: $limit, offset: $offset
-  ) { id chainId account owner version venue salt createdBlock executions(limit: 1) { id } }
+  ) { id chainId account owner version venue salt createdBlock createdTransaction executions(limit: 1) { id } }
 }`;
 
 const actionsQuery = `query IndexedActions($chainId: Int!, $owner: String!, $limit: Int!, $offset: Int!) {
@@ -152,6 +153,7 @@ export async function loadIndexedPositions(owner: Address, chainId: number, star
       positions.push({
         account,
         createdBlock,
+        createdTransaction: assertSalt(row.createdTransaction),
         salt: assertSalt(row.salt),
         venue: localAddress(row.venue, 'indexed venue'),
         version: row.version,

@@ -48,7 +48,13 @@ async function readJson<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export function preparePosition(
-  input: { request: BorrowRequest; marketId: string; owner: string; salt: string },
+  input: {
+    request: BorrowRequest;
+    marketId: string;
+    owner: string;
+    salt: string;
+    deploymentHash?: `0x${string}`;
+  },
   signal: AbortSignal,
 ) {
   return readJson<ReviewPlan>('/api/prepare', {

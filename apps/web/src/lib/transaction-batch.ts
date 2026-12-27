@@ -204,3 +204,34 @@ export function encodeCreatePosition(
     args: [market.version, market.venue, salt, batch.funding, batch.actions, batch.limits],
   });
 }
+
+export function creationTransactions(
+  factory: Address,
+  market: Pick<Market, 'version' | 'venue'>,
+  salt: Hex,
+  account: Address,
+  batch: ReturnType<typeof buildResolvedCreationBatch>,
+) {
+  const collateral = batch.actions[0];
+  // Use the existing factory entry point to initialize an unfunded account.
+  const accountDeployment = {
+    to: factory,
+    data: encodeCreatePosition(factory, market, salt, {
+      funding: [],
+      actions: [
+        {
+          ...collateral,
+          kind: market.version === 3 ? ACTION.setCollateral : ACTION.refresh,
+          amount: 0n,
+          enabled: false,
+        },
+      ],
+      limits: { ...batch.limits, maxBorrowRateRay: 0n },
+    }),
+    value: '0',
+  };
+  return {
+    accountDeployment,
+    transaction: { to: account, data: encodeExecute(batch), value: '0' },
+  };
+}

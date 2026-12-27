@@ -1,6 +1,9 @@
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
 const { decodeFunctionData, encodeFunctionResult, parseAbi } = require('viem');
+const { setupReceiptLogs } = require('./account-deployment-fixture.cjs');
+const { factoryAbi } = require('../src/lib/abis.ts');
+const { predictPositionAddress } = require('../src/lib/creation-plan.ts');
 
 const base = process.env.APP_URL || 'http://127.0.0.1:3210';
 const owner = '0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266';
@@ -19,6 +22,8 @@ const usdc = {
   decimals: 6,
 };
 const account = '0x0000000000000000000000000000000000001234';
+const deployment = { factory: account, accountCreationCode: '0x6001' };
+const deploymentHash = `0x${'d'.repeat(64)}`;
 const fresh = { status: 'fresh', observedAt: new Date().toISOString(), blockNumber: '1' };
 const risk = {
   healthFactor: '300',
@@ -52,6 +57,7 @@ const catalog = {
   })),
 };
 let browser;
+let page;
 
 (async () => {
   browser = await chromium.launch({
@@ -59,12 +65,12 @@ let browser;
     chromiumSandbox: true,
     ...(process.env.HEADLESS_CHROMIUM ? { executablePath: process.env.HEADLESS_CHROMIUM } : {}),
   });
-  const page = await browser.newPage({ reducedMotion: 'reduce' });
+  page = await browser.newPage({ reducedMotion: 'reduce' });
   page.setDefaultTimeout(10000);
   const errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript(
-    ({ owner }) => {
+    ({ owner, factory, deploymentHash }) => {
       window.reviewTestSends = 0;
       window.reviewTestSwitches = 0;
       let walletChain = '0x1';
@@ -101,6 +107,7 @@ let browser;
             return [{ parentCapability: 'eth_accounts' }];
           if (method === 'wallet_getCapabilities') return {};
           if (method === 'eth_sendTransaction') {
+            if (params[0].to.toLowerCase() === factory) return deploymentHash;
             window.reviewTestSends++;
             return new Promise((resolve, reject) => {
               window.finishReviewWallet = () => resolve(`0x${'a'.repeat(64)}`);
@@ -118,10 +125,13 @@ let browser;
         },
       };
     },
-    { owner },
+    { owner, factory: deployment.factory, deploymentHash },
   );
   // Wallet submissions and receipts are fixtures; this test never broadcasts.
   let receiptReads = 0;
+  let allowanceReads = 0;
+  let setupSalt;
+  let deployedAccount;
   let releaseAllowance;
   let allowanceGate = new Promise((resolve) => {
     releaseAllowance = resolve;
@@ -130,7 +140,9 @@ let browser;
     'function aggregate3((address target,bool allowFailure,bytes callData)[] calls) payable returns ((bool success,bytes returnData)[] returnData)',
   ]);
   const tokenResult = async (data) => {
+    if (data.startsWith('0xbf92857c')) return `0x${'0'.repeat(64 * 6)}`;
     if (data.startsWith('0xdd62ed3e')) {
+      allowanceReads++;
       await allowanceGate;
       return `0x${'0'.repeat(64)}`;
     }
@@ -142,8 +154,12 @@ let browser;
     const results = await Promise.all(
       calls.map(async (call) => {
         let result = call.method === 'eth_chainId' ? '0x7a69' : '0x1';
+        if (call.method === 'eth_getCode')
+          result =
+            call.params[0].toLowerCase() === deployedAccount?.toLowerCase() ? '0x6001' : '0x';
         if (call.method === 'eth_getTransactionReceipt') {
-          receiptReads++;
+          const setup = call.params[0] === deploymentHash;
+          if (!setup) receiptReads++;
           result = {
             transactionHash: call.params[0],
             blockHash: `0x${'b'.repeat(64)}`,
@@ -155,7 +171,9 @@ let browser;
             gasUsed: '0x5208',
             effectiveGasPrice: '0x1',
             contractAddress: null,
-            logs: [],
+            logs: setup
+              ? setupReceiptLogs(deploymentHash, deployment, market, owner, setupSalt, weth.address)
+              : [],
             logsBloom: `0x${'0'.repeat(512)}`,
             status: '0x1',
             type: '0x2',
@@ -163,7 +181,18 @@ let browser;
         }
         if (call.method === 'eth_call') {
           const data = call.params[0].data;
-          if (data.startsWith('0x82ad56cb')) {
+          if (
+            call.params[0].to.toLowerCase() === deployment.factory &&
+            !data.startsWith('0xbf92857c')
+          ) {
+            setupSalt = decodeFunctionData({ abi: factoryAbi, data }).args[2];
+            deployedAccount = predictPositionAddress(deployment, market, owner, setupSalt);
+            result = encodeFunctionResult({
+              abi: factoryAbi,
+              functionName: 'createPosition',
+              result: deployedAccount,
+            });
+          } else if (data.startsWith('0x82ad56cb')) {
             const { args } = decodeFunctionData({ abi: multicallAbi, data });
             const rows = await Promise.all(
               args[0].map(async (item) => ({
@@ -191,7 +220,7 @@ let browser;
         markets: [market],
         assets: [weth, usdc],
         freshness: fresh,
-        creationDeployment: { factory: account, accountCreationCode: '0x6001' },
+        creationDeployment: deployment,
       },
     }),
   );
@@ -271,6 +300,7 @@ let browser;
   );
   await switchNetwork.click();
   await confirm.click();
+  await assertEventually(() => allowanceReads > 0, 'allowance lookup starts after deployment');
   await review.locator('button[aria-busy=true]').waitFor();
   assert.equal(
     await review.getByRole('button', { name: 'Cancel', exact: true }).isEnabled(),
@@ -339,8 +369,14 @@ let browser;
     'PASS: close during allowance lookup and wallet approval; fresh status on reopen; stale completion suppressed; approval receipt tracked; rejected request cleared. No transactions broadcast.',
   );
 })()
-  .catch((error) => {
+  .catch(async (error) => {
     console.error(error);
+    console.error(
+      await page
+        ?.getByRole('alert')
+        .allTextContents()
+        .catch(() => []),
+    );
     process.exitCode = 1;
   })
   .finally(async () => {

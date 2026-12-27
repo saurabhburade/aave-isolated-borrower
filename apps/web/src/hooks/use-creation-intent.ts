@@ -1,34 +1,59 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import type { Hex } from '@/lib/domain';
 import { createIntentSalt } from '@/lib/utils';
 
-export function useCreationIntent(chainId: number, owner?: string) {
-  const [intent, setIntent] = useState<{ key: string; salt: `0x${string}` } | null>(null);
-  const key = owner ? `aave-position:intent:${chainId}:${owner.toLowerCase()}` : null;
+interface CreationIntent {
+  salt: Hex;
+  deploymentHash?: Hex;
+  openingHash?: Hex;
+}
+
+function readIntent(key: string): CreationIntent | null {
+  try {
+    const value = JSON.parse(window.sessionStorage.getItem(key) ?? 'null') as CreationIntent | null;
+    if (!value || !/^0x[0-9a-f]{64}$/i.test(value.salt)) return null;
+    if (value.deploymentHash && !/^0x[0-9a-f]{64}$/i.test(value.deploymentHash)) return null;
+    if (value.openingHash && !/^0x[0-9a-f]{64}$/i.test(value.openingHash)) return null;
+    return value;
+  } catch {
+    return null;
+  }
+}
+
+export function useCreationIntent(chainId: number, owner?: string, marketId?: string) {
+  const [state, setState] = useState<{ key: string; intent: CreationIntent } | null>(null);
+  const key =
+    owner && marketId ? `aave-position:intent:${chainId}:${owner.toLowerCase()}:${marketId}` : null;
   useEffect(() => {
     if (!key) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- Clear the intent when the session-storage owner key is unavailable.
-      setIntent(null);
+      setState(null);
       return;
     }
-    const saved = window.sessionStorage.getItem(key) as `0x${string}` | null;
-    const next = saved && /^0x[0-9a-f]{64}$/i.test(saved) ? saved : createIntentSalt();
-    if (saved !== next) window.sessionStorage.setItem(key, next);
-    setIntent({ key, salt: next });
+    const saved = readIntent(key);
+    const intent = saved ?? { salt: createIntentSalt() };
+    if (!saved) window.sessionStorage.setItem(key, JSON.stringify(intent));
+    setState({ key, intent });
   }, [key]);
-  const reset = useCallback(
-    (consumedSalt: `0x${string}`) => {
-      // A late receipt can retire only the intent that was actually submitted.
-      if (!key || window.sessionStorage.getItem(key) !== consumedSalt) return;
-      const next = createIntentSalt();
-      window.sessionStorage.setItem(key, next);
-      setIntent((current) =>
-        current?.key === key && current.salt === consumedSalt ? { key, salt: next } : current,
+  const update = useCallback(
+    (salt: Hex, patch: Partial<CreationIntent>) => {
+      if (!key) return;
+      const saved = readIntent(key);
+      if (saved?.salt !== salt) return;
+      const intent = { ...saved, ...patch };
+      window.sessionStorage.setItem(key, JSON.stringify(intent));
+      setState((current) =>
+        current?.key === key && current.intent.salt === salt ? { key, intent } : current,
       );
-      return next;
     },
     [key],
   );
-  return { salt: intent?.key === key ? (intent?.salt ?? null) : null, reset };
+  const reset = useCallback(
+    (salt: Hex) =>
+      update(salt, { salt: createIntentSalt(), deploymentHash: undefined, openingHash: undefined }),
+    [update],
+  );
+  return { intent: state?.key === key ? (state?.intent ?? null) : null, reset, update };
 }

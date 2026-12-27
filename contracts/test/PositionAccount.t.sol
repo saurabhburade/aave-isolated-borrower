@@ -542,7 +542,7 @@ contract TestToken is IERC20 {
         /// @notice Mock V4 Spoke used by the fixture.
         MockV4Spoke private spoke;
 
-        /// @notice Checks V3 position isolation, full closure, refunds, and cleared protocol approvals.
+        /// @notice Checks V3 deploy-first opening, position isolation, full closure, and cleared approvals.
         function testV3TwoAccountsAndClose() external {
             (PositionFactory f, TestToken c, TestToken unusedC2, TestToken d, MockV3Pool p) = _v3();
             unusedC2;
@@ -556,15 +556,28 @@ contract TestToken is IERC20 {
             address accountB = factory.predictPosition(address(this), 3, address(pool), saltB);
             collateral.mint(address(this), 20e18);
             debt.mint(address(pool), 1_000e6);
-            collateral.approve(accountA, 10e18);
             collateral.approve(accountB, 5e18);
+
+            Action[] memory setup = new Action[](1);
+            setup[0] = Action(ActionKind.SET_COLLATERAL, address(collateral), 0, 0, false);
+            require(
+                factory.createPosition(3, address(pool), saltA, new Funding[](0), setup, _limits(1.05e18, 0))
+                    == accountA,
+                "deployed reviewed account"
+            );
+            require(accountA.code.length > 0 && collateral.allowance(address(this), accountA) == 0, "unfunded account");
+            require(
+                pool.aToken().balanceOf(accountA) == 0 && pool.variableDebt().balanceOf(accountA) == 0,
+                "empty pool position"
+            );
+            collateral.approve(accountA, 10e18);
 
             Funding[] memory funding = new Funding[](1);
             funding[0] = Funding(address(collateral), 10e18);
             Action[] memory open = new Action[](2);
             open[0] = Action(ActionKind.SUPPLY, address(collateral), 0, 10e18, true);
             open[1] = Action(ActionKind.BORROW, address(debt), 0, 2e6, false);
-            factory.createPosition(3, address(pool), saltA, funding, open, _limits(1.5e18, 1e26));
+            PositionAccount(accountA).execute(funding, open, _limits(1.5e18, 1e26));
 
             funding[0].amount = 5e18;
             open[0].amount = 5e18;
@@ -589,7 +602,7 @@ contract TestToken is IERC20 {
             require(debt.allowance(accountA, address(pool)) == 0, "debt allowance");
         }
 
-        /// @notice Checks that two V4 collateral reserves back one account and debt position.
+        /// @notice Checks that two V4 collateral reserves can fund a previously deployed account.
         function testV4TwoCollateralSingleRiskAccount() external {
             (PositionFactory f, TestToken a, TestToken b, TestToken d, MockV4Spoke s) = _v4();
             factory = f;
@@ -602,6 +615,15 @@ contract TestToken is IERC20 {
             a.mint(address(this), 10e18);
             b.mint(address(this), 5e18);
             d.mint(address(spoke), 1_000e6);
+            Action[] memory setup = new Action[](1);
+            setup[0] = Action(ActionKind.REFRESH, address(a), 0, 0, false);
+            require(
+                factory.createPosition(4, address(spoke), salt, new Funding[](0), setup, _limits(1.05e18, 0))
+                    == account,
+                "deployed reviewed account"
+            );
+            require(account.code.length > 0 && a.allowance(address(this), account) == 0, "unfunded account");
+            require(spoke.getUserAccountData(account).borrowCount == 0, "empty spoke position");
             a.approve(account, 10e18);
             b.approve(account, 5e18);
             Funding[] memory funding = new Funding[](2);
@@ -611,7 +633,7 @@ contract TestToken is IERC20 {
             actions[0] = Action(ActionKind.SUPPLY, address(a), 0, 10e18, true);
             actions[1] = Action(ActionKind.SUPPLY, address(b), 1, 5e18, true);
             actions[2] = Action(ActionKind.BORROW, address(d), 2, 3e6, false);
-            factory.createPosition(4, address(spoke), salt, funding, actions, _limits(1.5e18, 1e26));
+            PositionAccount(account).execute(funding, actions, _limits(1.5e18, 1e26));
             V4AccountData memory data = spoke.getUserAccountData(account);
             require(data.activeCollateralCount == 2, "two active collateral assets");
             require(data.borrowCount == 1 && data.healthFactor > 1.5e18, "native risk");
